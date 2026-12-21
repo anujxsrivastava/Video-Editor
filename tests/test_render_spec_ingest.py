@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+import imageio_ffmpeg
 
 from poc.ingest.normalize import normalize_asset, NormalizedAsset, normalize_to_file
 from poc.timeline import MediaAsset
@@ -216,7 +217,7 @@ def test_720x480_sar_32_27_handling():
     if not sar_32_27_path.exists():
         # Generate it using FFmpeg
         import subprocess
-        FFMPEG = ".venv\\Lib\\site-packages\\imageio_ffmpeg\\binaries\\ffmpeg-win-x86_64-v7.1.exe"
+        FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
         subprocess.run([
             FFMPEG, "-y",
             "-f", "lavfi", "-i", "color=c=orange:s=720x480:r=30:d=2",
@@ -280,7 +281,7 @@ def test_normalize_real_vfr_asset():
     import subprocess, av, tempfile
     from pathlib import Path
 
-    FFMPEG = ".venv\\Lib\\site-packages\\imageio_ffmpeg\\binaries\\ffmpeg-win-x86_64-v7.1.exe"
+    FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
     with tempfile.TemporaryDirectory() as tmp:
         out_path = Path(tmp) / "vfr_out.mp4"
         # Build filter: fps=30 for CFR, setsar=1 for square pixels
@@ -475,7 +476,7 @@ def test_normalize_real_audio_51_asset():
     import subprocess, av, tempfile
     from pathlib import Path
 
-    FFMPEG = ".venv\\Lib\\site-packages\\imageio_ffmpeg\\binaries\\ffmpeg-win-x86_64-v7.1.exe"
+    FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
     with tempfile.TemporaryDirectory() as tmp:
         out_path = Path(tmp) / "audio_51_out.wav"
         # Build filter: convert to stereo, set sample rate to 48 kHz

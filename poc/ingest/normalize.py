@@ -156,6 +156,30 @@ def _parse_av_probe(path: Path) -> dict:
                                     side_data_list.append({"side_data_type": "Display Matrix", "rotation": angle})
                         except (TypeError, ValueError, struct.error):
                             pass
+                # Recent PyAV versions expose display matrices on decoded
+                # frames rather than codec_context.coded_side_data. Decode
+                # at most one frame, in a separate container so probing does
+                # not consume packets from the original stream.
+                if not side_data_list:
+                    try:
+                        with av.open(str(path)) as probe:
+                            probe_stream = probe.streams[stream.index]
+                            frame = next(probe.decode(probe_stream), None)
+                            if frame is not None:
+                                angle = getattr(frame, "rotation", None)
+                                if not angle:
+                                    import struct
+                                    for data in frame.side_data:
+                                        if "DISPLAYMATRIX" in str(data.type).upper().replace("_", ""):
+                                            raw = bytes(data)
+                                            if len(raw) >= 36:
+                                                matrix = struct.unpack("<9i", raw[:36])
+                                                angle = round(math.degrees(math.atan2(matrix[3], matrix[0])))
+                                                break
+                                if angle:
+                                    side_data_list.append({"side_data_type": "Display Matrix", "rotation": int(angle)})
+                    except (av.FFmpegError, OSError, TypeError, ValueError, AttributeError):
+                        pass
                 video_stream["side_data_list"] = side_data_list
                 result["streams"].append(video_stream)
             elif stream.type == "audio":

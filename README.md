@@ -1,5 +1,7 @@
 # Offline Video Editor
 
+[![CI](https://github.com/anujxsrivastava/Video-Editor/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/anujxsrivastava/Video-Editor/actions/workflows/ci.yml)
+
 A local-first, offline video editing project built around a hybrid architecture:
 
 - Python media pipeline and CLI in [poc](poc)
