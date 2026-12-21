@@ -13,7 +13,7 @@ dependencies = [
     "librosa>=0.10",
     "soundfile>=0.12",
     "pydantic>=2.6",
-    "imageio-ffmpeg>=0.5",
+    "imageio-ffmpeg>=0.6,<0.7",  # FFmpeg 7.1 generation used for calibrated media timing
     "av>=14.0",
     "Pillow>=10.0",
     "fastapi==0.115.12",

@@ -136,7 +136,9 @@ def test_synth_92_corrected_timestamps_match_truth(synth_92):
     f, median_offset_ms = _f_measure_and_median_offset(
         np.array(result.beats_corrected_s), np.array(truth["beats_s"])
     )
-    assert f >= 0.98
+    assert f >= 0.98, (
+        f"detected={result.beats_corrected_s}; truth={truth['beats_s']}; F={f:.6f}"
+    )
     assert abs(median_offset_ms) <= 5.0
 
 
