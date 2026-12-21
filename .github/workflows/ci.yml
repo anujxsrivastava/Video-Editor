@@ -16,6 +16,7 @@ jobs:
           python-version: '3.11'
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg libsndfile1
       - run: python -m pip install -e '.[dev]'
+      - run: python tests/generate_fixtures.py
       - run: python -m pytest -q
       - uses: actions/setup-node@v4
         with:
