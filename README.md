@@ -8,6 +8,12 @@ A local-first, offline video editing project built around a hybrid architecture:
 
 This project is designed to run fully offline and does not depend on external cloud services or AI APIs. The repository policy is documented in [docs/OFFLINE_POLICY.md](docs/OFFLINE_POLICY.md).
 
+## From footage to a finished cut
+
+Use two short clips and a music track you own. Start the [local interface](#how-to-run-the-ui-locally) or follow the [CLI guide](#run-the-cli-pipeline). Compare the cut points with the beat positions, then render the same timeline again to check timing.
+
+**Pipeline** · Source clips → beat analysis → timeline validation → FFmpeg render → exported video.
+
 ## Overview
 
 This repo is not a SaaS application and not a purely terminal-only script. It combines:
