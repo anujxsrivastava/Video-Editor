@@ -153,7 +153,7 @@ def validate_editor_timeline(timeline: EditorTimeline) -> list[Violation]:
             ))
 
     allowed_asset_kinds = {
-        "video": {"video"},
+        "video": {"video", "image"},
         "overlay": {"video", "image", "text"},
         "audio": {"audio"},
         "music": {"audio", "music"},
@@ -197,6 +197,9 @@ def validate_editor_timeline(timeline: EditorTimeline) -> list[Violation]:
                     clip_id=clip.clip_id,
                     detail=f"asset kind {asset.kind!r} is not valid on {track.kind!r} track",
                 ))
+            if asset.kind not in source_kinds and clip.playback_rate != 1.0:
+                violations.append(Violation(code="PLAYBACK_RATE", clip_id=clip.clip_id,
+                                            detail="Only timed audio or video media can change playback speed"))
             if asset.kind in source_kinds:
                 if clip.source_in_ms is None or clip.source_out_ms is None:
                     violations.append(Violation(

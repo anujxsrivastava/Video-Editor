@@ -37,7 +37,7 @@ export class ApiError extends Error {
 }
 
 /** Must equal API_LEVEL in poc/server/app.py (checked by tests/test_polish.py). */
-export const API_LEVEL = 6;
+export const API_LEVEL = 7;
 
 /** Turn an error response into a readable sentence (FastAPI sends {"detail": ...}). */
 export function errorMessage(status: number, body: string, statusText = ''): string {
@@ -96,5 +96,6 @@ export async function saveTimeline(pid: string, baseRevision: number, timeline: 
 }
 
 export const assetProxyUrl = (pid: string, aid: string) => `/api/projects/${pid}/assets/${aid}/proxy`;
+export const assetStillUrl = (pid: string, aid: string) => `/api/projects/${pid}/assets/${aid}/still`;
 export const assetAudioUrl = (pid: string, aid: string) => `/api/projects/${pid}/assets/${aid}/audio`;
 export const thumbnailUrl = (pid: string, aid: string, index = 0) => `/api/projects/${pid}/assets/${aid}/thumbnails/${index}`;

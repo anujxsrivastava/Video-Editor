@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { assetProxyUrl } from '../api';
-import { Timeline } from './ops';
+import { assetProxyUrl, assetStillUrl } from '../api';
+import { Timeline, TimelineClip } from './ops';
 import { clipVolume, playbackSource } from './navigation';
 import { planPool, poolSize, Slot, SlotLoad } from './playerSlots';
 
@@ -10,6 +10,36 @@ const DRIFT_S = 0.15;           // re-sync a playing clip that is further than t
 const PAUSED_DRIFT_S = 0.02;    // paused: show the frame under the playhead
 const MAX_LEAD_S = 0.5;         // most we seek ahead to cover the seek itself
 const RESYNC_COOLDOWN_MS = 600; // no second re-sync of the same player within this time
+
+function OverlayMedia({ timeline, clip, projectId, playhead, playing }: Props & { clip: TimelineClip }) {
+  const video = useRef<HTMLVideoElement | null>(null);
+  const asset = timeline.assets.find(item => item.asset_id === clip.asset_id);
+  const transform = clip.transform ?? {};
+  const style: React.CSSProperties = {
+    width: `${100 * Number(transform.scale_x ?? 1)}%`, height: `${100 * Number(transform.scale_y ?? 1)}%`,
+    left: `${100 * (0.5 + Number(transform.position_x ?? 0))}%`, top: `${100 * (0.5 + Number(transform.position_y ?? 0))}%`,
+    opacity: Number(transform.opacity ?? 1),
+  };
+  useEffect(() => {
+    const el = video.current;
+    if (!el) return;
+    el.playbackRate = clip.playback_rate ?? 1;
+    const expected = ((clip.source_in_ms ?? 0) + (playhead - clip.start_tick) * 1000 / timeline.time_base.ticks_per_second * el.playbackRate) / 1000;
+    if (el.readyState >= 1 && !el.seeking && Math.abs(el.currentTime - expected) > (playing ? 0.15 : 0.02)) el.currentTime = expected;
+    el.volume = clipVolume(timeline, clip.clip_id);
+    el.muted = !playing || el.volume === 0;
+    if (playing && el.paused) void el.play().catch(() => undefined);
+    if (!playing && !el.paused) el.pause();
+  }, [timeline, clip, playhead, playing]);
+  if (asset?.kind === 'image') return <img className="preview-overlay" style={style} src={assetStillUrl(projectId, asset.asset_id)} alt="" />;
+  if (asset?.kind === 'video') return <video className="preview-overlay" style={style} ref={video} src={assetProxyUrl(projectId, asset.asset_id)} playsInline />;
+  if (asset?.kind === 'text') {
+    const title = (asset.metadata as { title_style?: { color?: string; size_pct?: number } } | undefined)?.title_style;
+    return <div className="preview-caption" style={{ left: style.left, top: `${100 * (0.8 + Number(transform.position_y ?? 0))}%`,
+      color: title?.color ?? '#fff', fontSize: `${220 * (title?.size_pct ?? 0.06) * 1.7}px` }}>{asset.text}</div>;
+  }
+  return null;
+}
 
 /**
  * Rough timeline preview with a small pool of persistent <video> players (one per source file
@@ -93,10 +123,20 @@ export function PreviewPlayer({ timeline, projectId, playhead, playing, seekSeri
   // a different project means different files: forget what the players hold
   useEffect(() => () => { slots.current = []; }, [projectId]);
 
+  const source = playbackSource(timeline, 'video', playhead);
+  const mainStill = timeline.assets.find(asset => asset.asset_id === source?.asset_id && asset.kind === 'image');
+  const overlays = timeline.clips.filter(clip => clip.track_id === 'overlay' && clip.start_tick <= playhead
+    && playhead < clip.start_tick + clip.duration_ticks);
+  const ratio = timeline.settings.width / timeline.settings.height;
+
   return <div className="preview-stack">
+    <div className="preview-canvas" style={{ width: `min(100%, ${220 * ratio}px)`, aspectRatio: ratio }}>
     {Array.from({ length: size }, (_, slot) => <video key={slot} ref={el => { players.current[slot] = el; }}
       className={show && slot === active ? 'preview-slot active' : 'preview-slot'}
       preload="auto" muted playsInline aria-hidden={!(show && slot === active)} />)}
     {!show && <div className="preview-black" aria-label="Black gap" />}
+    {mainStill && <img className="preview-main-still" src={assetStillUrl(projectId, mainStill.asset_id)} alt="" />}
+    {overlays.map(clip => <OverlayMedia key={clip.clip_id} {...{ timeline, projectId, playhead, playing, seekSerial }} clip={clip} />)}
+    </div>
   </div>;
 }

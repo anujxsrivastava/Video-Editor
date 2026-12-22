@@ -61,7 +61,7 @@ Hinglish works for common phrases too (`ek naya reel banao 20 second`, `effects 
 The editor sits next to the chat. Both work on the same timeline.
 
 - **Timeline**: click a clip to select it, drag clips to move them, drop media from the bin.
-  Tracks: Video, Overlay (titles), Voice & SFX, Music.
+  Tracks: Video (footage and stills), Overlay (titles, logos, stickers and picture-in-picture), Voice & SFX, Music.
 - **Inspector** (right side), for the selected clip:
   - transition into the clip and its length;
   - effects (add, remove, change their numbers);
@@ -69,6 +69,8 @@ The editor sits next to the chat. Both work on the same timeline.
     duration and adjust the source range, so beat-aligned cuts stay in place. If the source is
     too short for a faster rate, trim the clip first. Audio preserves pitch;
   - audio gain, pan and fades;
+  - for a visual overlay: width, height, horizontal/vertical placement and opacity. Drop image
+    or video media on the Overlay track. Transparent PNG logos retain their transparency;
   - for a title: its text, **Animation** (simple fade, pop, slide up, typewriter, words pop in,
     neon glow, lower third), **Colour** and vertical position.
 - **Keyboard**

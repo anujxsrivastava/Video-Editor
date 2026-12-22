@@ -24,6 +24,7 @@ from poc.render.aspect import fit_to_frame_to_file
 from poc.render.audio import encode_delivery_audio, render_audio_track
 from poc.render.export import ExportProfile, VerifyReport, get_profile, verify_render
 from poc.render.effects import build_effect_filters
+from poc.render.overlays import VisualOverlay, composite_overlays
 from poc.render.text import ANIMATIONS, TextOverlay, _FONTS_DIR, _HEX_COLOR, _ass_filter, _write_ass
 from poc.render.transitions import Join, Segment, render_sequence_to_file
 from poc.timeline import (
@@ -92,6 +93,7 @@ class EditorRenderPlan:
     text_overlays: tuple[TextOverlay, ...]
     video_clip_order: tuple[str, ...]
     audio_clip_count: int
+    visual_overlays: tuple[VisualOverlay, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -256,7 +258,7 @@ class EditorRenderer:
         tps = tl.time_base.ticks_per_second
         visual_clips = sorted(
             (clip for clip in tl.clips if tracks.get(clip.track_id) is not None
-             and tracks[clip.track_id].kind in {"video", "overlay"}
+             and tracks[clip.track_id].kind == "video"
              and timeline_assets.get(clip.asset_id) is not None
              and timeline_assets[clip.asset_id].kind != "text"),
             key=lambda clip: (clip.start_tick, clip.clip_id),
@@ -412,13 +414,36 @@ class EditorRenderer:
             ))
 
         text_overlays: list[TextOverlay] = []
+        visual_overlays: list[VisualOverlay] = []
         for clip in sorted(tl.clips, key=lambda item: (item.start_tick, item.clip_id)):
             track = tracks.get(clip.track_id)
             asset = timeline_assets.get(clip.asset_id)
-            if track is None or track.kind != "overlay" or asset is None or asset.kind != "text":
+            if track is None or track.kind != "overlay" or asset is None:
                 continue
             start_frame = _frame(clip.start_tick, fps, tps)
             end_frame = _frame(clip.start_tick + clip.duration_ticks, fps, tps)
+            if asset.kind in {"image", "video"}:
+                if clip.transition is not None or clip.effects:
+                    raise EditorRenderError("Visual overlays support placement and opacity; transitions and effects require the video track")
+                transform = clip.transform
+                if not all(math.isfinite(v) for v in (transform.scale_x, transform.scale_y, transform.position_x, transform.position_y)):
+                    raise EditorRenderError("Overlay transform values must be finite")
+                if max(transform.scale_x, transform.scale_y) > 4:
+                    raise EditorRenderError("Overlay scale must be at most 4x")
+                visual_overlays.append(VisualOverlay(
+                    path=str(library.resolve_source(clip.asset_id)), kind=asset.kind,
+                    start_frame=start_frame, duration_frames=end_frame - start_frame,
+                    source_in_ms=clip.source_in_ms or 0, playback_rate=clip.playback_rate,
+                    scale_x=transform.scale_x, scale_y=transform.scale_y,
+                    position_x=transform.position_x, position_y=transform.position_y,
+                    opacity=transform.opacity,
+                    crop=(transform.crop.x, transform.crop.y, transform.crop.width, transform.crop.height)
+                    if transform.crop else None,
+                ))
+                clip_order.append(clip.clip_id)
+                continue
+            if asset.kind != "text":
+                continue
             x = 0.5 + clip.transform.position_x
             y = 0.8 + clip.transform.position_y
             if not all(math.isfinite(value) and 0.0 <= value <= 1.0 for value in (x, y)):
@@ -446,7 +471,7 @@ class EditorRenderer:
             if track.kind in {"video", "overlay"}:
                 if timeline_asset.kind != "video" or not _has_audio(path):
                     continue
-                role: Literal["clip", "voice", "music"] = "clip"
+                role: Literal["clip", "voice", "music"] = "clip" if track.kind == "video" else "voice"
             elif track.kind == "audio":
                 role = "voice"
             elif track.kind == "music":
@@ -477,6 +502,7 @@ class EditorRenderer:
             duration_frames=timeline_frames, duration_ms=duration_ms,
             video_segments=tuple(visual_segments), audio_placements=tuple(audio_placements),
             text_overlays=tuple(text_overlays),
+            visual_overlays=tuple(visual_overlays),
             video_clip_order=tuple(clip_order), audio_clip_count=audio_clip_count,
         )
 
@@ -725,7 +751,7 @@ class EditorRenderer:
                             temp_dir / "video.mp4", width=plan.width,
                             height=plan.height, fps=plan.fps, audio_path=None,
                             crf=selected.crf, preset=selected.preset, input_seeking=True, max_kbps=selected.max_kbps,
-                            final_filter=ass_filter, cwd=temp_dir, cancel=cancelled,
+                            final_filter=ass_filter if not plan.visual_overlays else None, cwd=temp_dir, cancel=cancelled,
                         )
                         timings["video"] = float(time.perf_counter() - began)
                         return path
@@ -777,7 +803,7 @@ class EditorRenderer:
 
                         # Create ASS filter for titles in this chunk
                         chunk_ass_filter = None
-                        if plan.text_overlays:
+                        if plan.text_overlays and not plan.visual_overlays:
                             # Filter and shift text overlays for this chunk
                             chunk_overlays = []
                             for overlay in plan.text_overlays:
@@ -901,6 +927,13 @@ class EditorRenderer:
                                 raise error
                     final_audio = audio_future.result()
                     video_path = video_future.result()
+
+                if plan.visual_overlays:
+                    self._emit(progress, 0.68, "Compositing visual overlays")
+                    video_path = composite_overlays(video_path, plan.visual_overlays, temp_dir,
+                                                    width=plan.width, height=plan.height, fps=plan.fps,
+                                                    duration_frames=plan.duration_frames,
+                                                    profile=selected, final_filter=ass_filter, cancel=cancel)
 
                 self._check_cancel(cancel)
                 self._emit(progress, 0.72, "Muxing")

@@ -262,7 +262,7 @@ Jo abhi nahi hai (complete editor ke liye):
 
 Speed changes (slow-mo, 2x): constant playback speed 0.5x–2x added to renderer, Inspector and Director; the current timeline duration stays fixed.
 Auto subtitles / captions (bolne wale ki awaaz se text): bilkul nahi hai. Offline ho sakta hai (whisper.cpp jaisa local model), lekin bada kaam hai.
-Picture-in-picture / logo / sticker overlay: overlay track pe abhi sirf text titles render hote hain.
+Picture-in-picture / logo / sticker overlay: image/video overlay compositing, position, scale and opacity added, with transparent image support and live preview.
 Manual keyframe animation (clip ko khud move/zoom karna): schema me jagah hai, renderer use nahi karta. Abhi sirf ready-made zoom/pan effects hain.
 Ek edit me ek hi song. Voiceover record karne ka option bhi nahi hai.
 Installer (.exe): packaging/ me script hai, lekin maine is session me usse build ya test nahi kiya.

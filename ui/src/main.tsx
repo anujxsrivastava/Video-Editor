@@ -195,6 +195,7 @@ function App() {
     }
   };
   const updateTimeline = (next: Timeline, context?: string) => {
+    setPreviewRender('');
     if (context === 'preview') { setTimeline(next); return; }
     dirty.current = true;
     const prior = historyRef.current;
@@ -223,6 +224,7 @@ function App() {
     const next = move(prior);
     if (next === prior) return;
     historyRef.current = next; setHistory(next); dirty.current = true; setTimeline(next.present);
+    setPreviewRender('');
   };
   const undoEdit = () => travelHistory(undo);
   const redoEdit = () => travelHistory(redo);
@@ -431,7 +433,7 @@ function App() {
           <TimelineEditor timeline={timeline} assets={assets} projectId={project.project_id} selectedId={selectedClipId} onSelect={setSelectedClipId} playhead={playhead} onPlayhead={seekTo} onChange={updateTimeline} issues={issues} error={timelineError} onError={setTimelineError} playing={playing} onTogglePlay={togglePlayback} timecode={formatTimecode(timeline, playhead)} onShortcuts={() => setShowShortcuts(true)} onRegisterZoomActions={registerZoomActions}/>
           <div className="editor-workbench">
             <section className="panel preview-panel"><div className="section-head"><div><h2>Preview</h2><span>{previewRender ? 'Quick preview render' : 'Rough preview — transitions, effects and titles show in Quick preview render'}</span></div><span className="panel-dot"/></div>
-              {previewRender ? <video key={previewUrl} src={previewUrl} controls autoPlay/> : timeline.clips.some(clip => clip.track_id === 'video') ? <PreviewPlayer timeline={timeline} projectId={project.project_id} playhead={playhead} playing={playing} seekSerial={seekSerial}/> : previewUrl && selectedAsset?.kind !== 'image' ? <video key={previewUrl} src={previewUrl} controls/> : previewUrl ? <img className="still-preview" src={previewUrl} alt="Selected still"/> : <div className="preview-empty"><span>▶</span><p>Select a video to preview</p></div>}
+              {previewRender ? <video key={previewUrl} src={previewUrl} controls autoPlay/> : timeline.clips.some(clip => clip.track_id === 'video' || clip.track_id === 'overlay') ? <PreviewPlayer timeline={timeline} projectId={project.project_id} playhead={playhead} playing={playing} seekSerial={seekSerial}/> : previewUrl && selectedAsset?.kind !== 'image' ? <video key={previewUrl} src={previewUrl} controls/> : previewUrl ? <img className="still-preview" src={previewUrl} alt="Selected still"/> : <div className="preview-empty"><span>▶</span><p>Select a video to preview</p></div>}
               <audio ref={audioRef} src={playbackAudioUrl || undefined} preload="auto" />
               <button className="quiet preview-render" disabled={!readiness?.ok || checking || job?.status === 'running'} onClick={() => void startRender(true)}>Quick preview render</button>
             </section>

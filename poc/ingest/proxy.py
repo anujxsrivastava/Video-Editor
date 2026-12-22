@@ -11,6 +11,7 @@ import uuid
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
+from PIL import Image, ImageOps
 
 from poc.ingest.normalize import (
     FFMPEG_EXE,
@@ -130,6 +131,28 @@ def _duration_seconds(asset: MediaAsset, normalized) -> float:
     if not duration_ms:
         raise ValueError("Media asset duration is required to make a proxy or thumbnails")
     return duration_ms / 1000.0
+
+
+def make_still_preview(asset: MediaAsset, cache_dir: Path) -> Path:
+    """Return an oriented, alpha-preserving local still preview."""
+    if asset.kind != "image":
+        raise ValueError("Still preview requires an image asset")
+    source = _source_path(asset)
+    key = _cache_key(asset, source, {"type": "still_preview", "version": 1, "max_size": 1280})
+    out = Path(cache_dir) / "stills" / f"{key[:16]}.png"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with _building(out):
+        if not out.is_file():
+            partial = _partial(out, ".png")
+            try:
+                with Image.open(source) as image:
+                    oriented = ImageOps.exif_transpose(image).convert("RGBA")
+                    oriented.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+                    oriented.save(partial)
+                os.replace(partial, out)
+            finally:
+                partial.unlink(missing_ok=True)
+    return out
 
 
 def _input_args(asset: MediaAsset, duration: float, *, still_loop: bool) -> list[str]:

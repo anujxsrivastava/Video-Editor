@@ -81,6 +81,9 @@ export function addClip(tl: Timeline, asset: TimelineAsset, trackId: string, sta
     source_in_ms: asset.kind === 'image' || asset.kind === 'text' ? null : 0,
     source_out_ms: asset.kind === 'image' || asset.kind === 'text' ? null : duration,
   };
+  if (trackId === 'overlay' && (asset.kind === 'image' || asset.kind === 'video')) {
+    clip.transform = { scale_x: 0.35, scale_y: 0.35, position_x: 0.25, position_y: 0.25, opacity: 1 };
+  }
   assertNoOverlap(tl.clips, clip);
   const assets = tl.assets.some(item => item.asset_id === asset.asset_id) ? tl.assets : [...tl.assets, clone(asset)];
   return { ...tl, assets, clips: [...tl.clips.map(clone), clip], duration_ticks: Math.max(tl.duration_ticks, start + clip.duration_ticks) };

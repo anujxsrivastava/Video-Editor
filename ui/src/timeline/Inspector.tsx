@@ -38,6 +38,8 @@ export function Inspector({ timeline, clip, catalogue, onChange, onCoalesceEnd }
   const setTitleStyle = (patch: Record<string, unknown>, field?: string) => onChange({ ...timeline, assets: timeline.assets.map(item => item.asset_id === clip.asset_id
     ? { ...item, metadata: { ...(item.metadata ?? {}), title_style: { ...titleStyle, ...patch, by: 'user' } } } : item) }, field ? fieldKey(field) : undefined);
   const setTextY = (position_y: number) => updateClip({ transform: { ...(clip.transform as object ?? {}), position_y } }, 'text-y');
+  const visualOverlay = clip.track_id === 'overlay' && (asset?.kind === 'image' || asset?.kind === 'video');
+  const changeTransform = (field: string, value: number) => updateClip({ transform: { ...(clip.transform ?? {}), [field]: value } }, field);
 
   return <aside className="inspector panel">
     <h2>Inspector</h2><p className="inspector-subtitle">{asset?.kind === 'text' ? 'Text title' : asset?.kind ?? 'Clip'} · {clip.clip_id}</p>
@@ -49,6 +51,15 @@ export function Inspector({ timeline, clip, catalogue, onChange, onCoalesceEnd }
       <label>Colour<input type="color" aria-label="Title colour" value={String(titleStyle.color ?? '#ffffff')} onChange={event => setTitleStyle({ color: event.target.value.toUpperCase() }, 'title-color')} {...fieldBlur('title-color')} /></label>
       <label>Vertical position <input type="number" min="0" max="1" step="0.01" value={Number((clip.transform as any)?.position_y ?? 0)} onChange={event => setTextY(Number(event.target.value))} {...fieldBlur('text-y')} /></label>
     </section> : null}
+    {visualOverlay && <section className="inspector-group"><h3>Overlay placement</h3>
+      {([{field: 'scale_x', label: 'Width', min: 0.05, max: 4, initial: 1},
+        {field: 'scale_y', label: 'Height', min: 0.05, max: 4, initial: 1},
+        {field: 'position_x', label: 'Horizontal position', min: -0.5, max: 0.5, initial: 0},
+        {field: 'position_y', label: 'Vertical position', min: -0.5, max: 0.5, initial: 0},
+        {field: 'opacity', label: 'Opacity', min: 0, max: 1, initial: 1}]).map(({field, label, min, max, initial}) =>
+        <label key={field}>{label}<input type="range" min={min} max={max} step="0.01" value={Number(clip.transform?.[field] ?? initial)}
+          onChange={event => changeTransform(field, Number(event.target.value))} {...fieldBlur(field)} /></label>)}
+    </section>}
     {clip.source_in_ms !== null && clip.source_out_ms !== null && <section className="inspector-group"><h3>Playback speed</h3>
       <label>Speed<select value={clip.playback_rate ?? 1} onChange={event => {
         try { onChange(setPlaybackRate(timeline, clip.clip_id, Number(event.target.value))); setSpeedError(''); }
@@ -58,7 +69,7 @@ export function Inspector({ timeline, clip, catalogue, onChange, onCoalesceEnd }
       </select></label>
       {speedError && <p role="alert">{speedError}</p>}
     </section>}
-    <section className="inspector-group"><h3>Transition in</h3>
+    {!visualOverlay && <><section className="inspector-group"><h3>Transition in</h3>
       <label>Type<select value={transition?.transition_id ?? 'cut'} onChange={event => setTransition(event.target.value)}>
         {transitionList.map(item => <option key={item.transition_id} value={item.transition_id}>{item.name}</option>)}
       </select></label>
@@ -72,7 +83,7 @@ export function Inspector({ timeline, clip, catalogue, onChange, onCoalesceEnd }
           {metadata?.parameter_schema.map(field => <label key={field.name}>{field.name}<input type="number" min={field.minimum ?? undefined} max={field.maximum ?? undefined} step="any" value={Number(effect.parameters[field.name] ?? 0)} onChange={event => setEffect(index, { ...effect.parameters, [field.name]: Number(event.target.value) }, `effect-${index}-${field.name}`)} {...fieldBlur(`effect-${index}-${field.name}`)} /></label>)}
         </div>;
       })}
-    </section>
+    </section></>}
     <section className="inspector-group"><h3>Audio</h3>
       <label>Gain (dB)<input type="number" step="0.5" value={audio.gain_db} onChange={event => changeAudio({ gain_db: Number(event.target.value) }, 'audio-gain')} {...fieldBlur('audio-gain')} /></label>
       <label>Pan<input type="number" min="-1" max="1" step="0.1" value={audio.pan} onChange={event => changeAudio({ pan: Number(event.target.value) }, 'audio-pan')} {...fieldBlur('audio-pan')} /></label>

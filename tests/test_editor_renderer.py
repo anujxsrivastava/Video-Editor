@@ -11,6 +11,7 @@ import pytest
 
 from poc.execute import probe
 from poc.project_assets import ProjectAssetLibrary
+from poc.timeline.schema import Transform
 from poc.timeline import (
     AudioProperties,
     Beat,
@@ -256,7 +257,7 @@ def test_image_clip_renders_when_supported_by_opencv_and_ffmpeg(tmp_path):
     assert result.video_clip_order == ("still",)
 
 
-def test_visual_overlap_is_rejected_as_unsupported_mixed_media_layout(tmp_path):
+def test_video_overlay_composites_over_base_and_keeps_timing(tmp_path):
     from poc.execute.editor_render import (
         EditorRenderError,
         build_editor_render_plan,
@@ -268,10 +269,60 @@ def test_visual_overlap_is_rejected_as_unsupported_mixed_media_layout(tmp_path):
     a, b = assets[one.name], assets[two.name]
     timeline = _timeline([a, b], [
         _visual_clip("one", a, "video", 0, 1500, 0, 1500),
-        _visual_clip("two", b, "overlay", 1000, 1000, 0, 1000),
+        _visual_clip("two", b, "overlay", 1000, 1000, 0, 1000).model_copy(
+            update={"transform": Transform(scale_x=0.5, scale_y=0.5)}),
     ], 2000)
-    with pytest.raises(EditorRenderError, match="overlapping visual clips"):
-        render_editor_timeline(timeline, library, tmp_path / "overlap.mp4")
+    result = render_editor_timeline(timeline, library, tmp_path / "overlap.mp4")
+    import av
+    with av.open(str(result.out_path)) as container:
+        frames = [frame.to_ndarray(format="rgb24") for frame in container.decode(video=0)]
+    assert len(frames) == 20
+    assert frames[5][24, 32, 0] > 200
+    assert frames[12][24, 32, 2] > 200
+    assert frames[12][4, 4, 0] > 200
+    assert frames[18][4, 4].max() < 20  # base footage ended, overlay remains
+
+
+def test_transparent_image_overlay_retains_alpha(tmp_path):
+    from PIL import Image
+    import av
+    from poc.execute.editor_render import render_editor_timeline
+
+    base = _video(tmp_path / "source" / "base.mp4")
+    logo = tmp_path / "source" / "logo.png"
+    image = Image.new("RGBA", (64, 48), (0, 0, 255, 0))
+    image.paste((0, 0, 255, 255), (16, 12, 48, 36))
+    image.save(logo)
+    library, assets = _project(tmp_path, base, logo)
+    a, b = assets[base.name], assets[logo.name]
+    timeline = _timeline([a, b], [_visual_clip("base", a, "video", 0, 2000, 0, 2000),
+                                  _visual_clip("logo", b, "overlay", 500, 1000)], 2000)
+    result = render_editor_timeline(timeline, library, tmp_path / "logo.mp4")
+    with av.open(str(result.out_path)) as container:
+        frames = [frame.to_ndarray(format="rgb24") for frame in container.decode(video=0)]
+    assert len(frames) == 20
+    assert frames[2][24, 32, 0] > 200
+    assert frames[10][24, 32, 2] > 200
+    assert frames[10][4, 4, 0] > 200
+    assert frames[17][24, 32, 0] > 200
+
+
+def test_still_can_be_placed_on_primary_video_track(tmp_path):
+    import av
+    from poc.execute.editor_render import render_editor_timeline
+
+    base = _video(tmp_path / "source" / "base.mp4")
+    still = _image(tmp_path / "source" / "still.png")
+    library, assets = _project(tmp_path, base, still)
+    a, b = assets[base.name], assets[still.name]
+    timeline = _timeline([a, b], [_visual_clip("base", a, "video", 0, 1000, 0, 1000),
+                                  _visual_clip("still", b, "video", 1000, 1000)], 2000)
+    result = render_editor_timeline(timeline, library, tmp_path / "mixed.mp4")
+    with av.open(str(result.out_path)) as container:
+        frames = [frame.to_ndarray(format="rgb24") for frame in container.decode(video=0)]
+    assert len(frames) == 20
+    assert frames[5][24, 32, 0] > 200
+    assert int(frames[15][24, 32, 1]) - int(frames[5][24, 32, 1]) > 50
 
 
 def test_non_renderable_effect_is_rejected_clearly(tmp_path):

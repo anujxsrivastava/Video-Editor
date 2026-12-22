@@ -32,7 +32,7 @@ from poc.resources import ui_dist_dir
 from poc.decide import CutterError, GridError, cut
 from poc.editor_bridge import legacy_to_editor
 from poc.ingest.normalize import normalize_asset
-from poc.ingest.proxy import make_audio_preview, make_proxy, make_thumbnails
+from poc.ingest.proxy import make_audio_preview, make_proxy, make_still_preview, make_thumbnails
 from poc.perceive.footage import analyze_footage
 from poc.perceive.music import analyze_music
 from poc.project_assets import AssetImportError, ProjectAssetLibrary
@@ -63,7 +63,7 @@ def _project_root(data_dir: Path, project_id: str) -> Path:
 # for a newer server can tell the user to restart an old one (instead of failing with 404).
 CHAT_LIMIT = 300                 # messages kept per project
 CHAT_MAX_BYTES = 2 * 1024 * 1024
-API_LEVEL = 6   # 1: U1-U4, 2: Local Director briefs (LD-1), 3: revisions (LD-2), 4: chat history, 5: footage, 6: styles
+API_LEVEL = 7   # 7: alpha-preserving image preview for visual overlays
 
 
 def _library(root: Path) -> ProjectAssetLibrary:
@@ -234,8 +234,8 @@ def create_app(*, data_dir: Path, token: str, allowed_hosts: tuple[str, ...],
         library = _library(root)
         try:
             path = build(library.asset(aid).media_asset, data_dir / "cache")
-        except (AssetImportError, FileNotFoundError, ValueError) as exc:
-            message = "asset not found or cannot be proxied" if kind == "proxy" else "asset has no audio preview"
+        except (AssetImportError, OSError, ValueError) as exc:
+            message = "asset not found or cannot be previewed" if kind != "audio" else "asset has no audio preview"
             raise HTTPException(404, message) from exc
         with app.state.media_paths_lock:
             app.state.media_paths[key] = (stamp, path)
@@ -255,7 +255,7 @@ def create_app(*, data_dir: Path, token: str, allowed_hosts: tuple[str, ...],
             header_ok = secrets.compare_digest(request.headers.get("x-editor-token", ""), token)
             cookie_media = (
                 request.method == "GET"
-                and re.fullmatch(r"/api/projects/p_[0-9a-f]{8}/assets/[^/]+/(?:proxy|audio|thumbnails/\d+)", request.url.path)
+                and re.fullmatch(r"/api/projects/p_[0-9a-f]{8}/assets/[^/]+/(?:proxy|audio|still|thumbnails/\d+)", request.url.path)
             )
             cookie_ok = cookie_media and secrets.compare_digest(
                 request.cookies.get("editor_session", ""), token
@@ -362,6 +362,11 @@ def create_app(*, data_dir: Path, token: str, allowed_hosts: tuple[str, ...],
     def asset_audio(pid: str, aid: str, range_header: str | None = Header(default=None, alias="Range")):
         path = cached_media("audio", pid, aid, lambda asset, cache: make_audio_preview(asset, cache))
         return _range_file_response(path, range_header, "audio/mp4")
+
+    @app.get("/api/projects/{pid}/assets/{aid}/still")
+    def asset_still(pid: str, aid: str):
+        path = cached_media("still", pid, aid, make_still_preview)
+        return FileResponse(path, media_type="image/png")
 
     @app.get("/api/projects/{pid}/assets/{aid}/thumbnails/{n}")
     def asset_thumbnail(pid: str, aid: str, n: int):

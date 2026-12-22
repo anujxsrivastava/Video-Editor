@@ -726,14 +726,15 @@ def _fit_music_and_length(tl: EditorTimeline, clips: list[EditorClip]) -> Editor
     fitted = []
     for c in clips:
         end = c.start_tick + c.duration_ticks
-        if c.track_id == "overlay" and end >= old_end and end > visual_end and c.duration_ticks <= visual_end:
+        asset = next((asset for asset in tl.assets if asset.asset_id == c.asset_id), None)
+        if c.track_id == "overlay" and asset is not None and asset.kind == "text" and end >= old_end and end > visual_end and c.duration_ticks <= visual_end:
             c = c.model_copy(update={"start_tick": visual_end - c.duration_ticks})    # an end title stays at the end
         elif c.track_id != "video" and end > visual_end:
             if c.start_tick >= visual_end:
                 continue
             new_dur = visual_end - c.start_tick
             update = {"duration_ticks": new_dur}
-            if c.source_in_ms is not None and c.track_id != "overlay":
+            if c.source_in_ms is not None:
                 update["source_out_ms"] = c.source_in_ms + int(round(_ms(tl, new_dur) * c.playback_rate))
             c = c.model_copy(update=update)
         fitted.append(c)

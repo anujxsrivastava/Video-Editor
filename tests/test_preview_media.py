@@ -63,6 +63,23 @@ def test_unknown_asset_is_still_a_404(tmp_path, monkeypatch):
         assert c.get(f"/api/projects/{pid}/assets/nope/audio", headers=H).status_code == 404
 
 
+def test_still_preview_preserves_alpha_and_requires_authentication(tmp_path):
+    from PIL import Image
+    from io import BytesIO
+
+    path = tmp_path / "logo.png"
+    Image.new("RGBA", (16, 16), (0, 0, 255, 64)).save(path)
+    app = create_app(data_dir=tmp_path / "d", token="t", allowed_hosts=("testserver",))
+    with TestClient(app) as c:
+        pid = c.post("/api/projects", json={"name": "p"}, headers=H).json()["project_id"]
+        aid = c.post(f"/api/projects/{pid}/assets", json={"paths": [str(path)]}, headers=H).json()["assets"][0]["asset_id"]
+        url = f"/api/projects/{pid}/assets/{aid}/still"
+        assert c.get(url).status_code == 401
+        response = c.get(url, headers=H)
+        assert response.status_code == 200 and response.headers["content-type"] == "image/png"
+        assert Image.open(BytesIO(response.content)).getpixel((0, 0))[3] == 64
+
+
 def test_proxy_has_a_keyframe_every_half_second(tmp_path):
     """Previews seek at nearly every cut; a seek decodes from the previous keyframe."""
     import av

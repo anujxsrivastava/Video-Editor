@@ -51,8 +51,8 @@ export function TimelineEditor({ timeline, assets, projectId, selectedId, onSele
     if (assetId) {
       const asset = byId.get(assetId);
       if (!asset) return;
-      const targetTrack = asset.kind === 'video' ? 'video'
-        : asset.kind === 'image' || asset.kind === 'text' ? 'overlay'
+      const targetTrack = asset.kind === 'video' ? (trackId === 'overlay' ? 'overlay' : 'video')
+        : asset.kind === 'image' ? (trackId === 'video' ? 'video' : 'overlay') : asset.kind === 'text' ? 'overlay'
           : asset.kind === 'audio' || asset.kind === 'music' ? (trackId === 'music' ? 'music' : 'voice') : trackId;
       apply(() => addClip(timeline, asset, targetTrack, snapNear(raw), `clip_${crypto.randomUUID().slice(0, 8)}`));
     } else if (clipId) {
