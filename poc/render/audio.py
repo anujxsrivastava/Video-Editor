@@ -172,12 +172,15 @@ def mix_with_music(
         # A low threshold and steep ratio make the requested attenuation hold
         # once the sidechain rises above the voice bed's noise floor.
         threshold = max(0.0001, 0.01 * 10 ** (duck_db / 20))
+        # The voice stream feeds both the compressor and the final mix.
+        filters.append("[track]asplit=2[track_mix][track_sidechain]")
         filters.append(
-            f"[music0][track]sidechaincompress=threshold={threshold:.8g}:ratio=20:attack=20:release=250[music]"
+            f"[music0][track_sidechain]sidechaincompress=threshold={threshold:.8g}:ratio=20:attack=20:release=250[music]"
         )
     else:
         filters.append("[music0]anull[music]")
-    filters.append("[track][music]amix=inputs=2:duration=first:normalize=0[mix0]")
+    mix_track = "track_mix" if duck else "track"
+    filters.append(f"[{mix_track}][music]amix=inputs=2:duration=first:normalize=0[mix0]")
     fades = []
     if fade_in_ms:
         fades.append(f"afade=t=in:st=0:d={_seconds(fade_in_ms/1000)}")
