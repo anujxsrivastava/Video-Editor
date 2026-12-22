@@ -261,10 +261,10 @@ Manual editor: timeline, Inspector, undo/redo, keyboard shortcuts.
 Jo abhi nahi hai (complete editor ke liye):
 
 Speed changes (slow-mo, 2x): constant playback speed 0.5x–2x added to renderer, Inspector and Director; the current timeline duration stays fixed.
-Auto subtitles / captions: local whisper.cpp adapter, editable Captions track, source-linked cue timing and model registry verification implemented. Integration tests exercise the adapter and timed output; an installed Whisper model and real speech recognition verification are still required.
+Auto subtitles / captions: local whisper.cpp adapter, editable Captions track and source-linked cue timing implemented. The verified multilingual GGML base model (SHA-256 recorded) and CPU engine were installed locally; a real transcription correctly returned “This is a local narration test.” New installations need the optional speech model setup from `docs/USER_GUIDE.md`.
 Picture-in-picture / logo / sticker overlay: image/video overlay compositing, position, scale and opacity added, with transparent image support and live preview.
 Manual keyframe animation: primary video/still clips now support interpolated zoom/position keyframes, static crop/scale, and three aspect fitting modes. Overlay placement remains static.
-Ek edit me multiple songs manually Music track par lag sakte hain. Local microphone voiceover recording, Voice & SFX preview, aur export mein voice/music ducking added. Automatic beat selection starts with one song.
+Ek edit me multiple songs manually Music track par lag sakte hain. Local microphone voiceover recording, Voice & SFX preview, aur export mein voice/music ducking added. Windows desktop narration generates real local WAV audio and preserves the editable script. Automatic beat selection starts with one song.
 Installer (.exe): packaging/ me script hai, lekin maine is session me usse build ya test nahi kiya.
 Quality ka asli test: todo.md ka “P1 evaluation” (asli logon se edits rate karwana) abhi tak nahi hua. Bina iske ye kehna mushkil hai ki edits kitne achhe lagte hain.
 

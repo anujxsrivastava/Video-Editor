@@ -15,6 +15,7 @@ const EXPORT_SIZES: Record<string, { name: string; width: number; height: number
 import { TimelineEditor } from './timeline/TimelineEditor';
 import { addClip, addSpeechCaptions, addTextClip, deleteClip, SpeechCaption, splitAt, Timeline, TimelineClip } from './timeline/ops';
 import { VoiceRecorder } from './timeline/VoiceRecorder';
+import { NarrationPanel } from './timeline/NarrationPanel';
 import { AutoEditDialog, AutoEditRequest } from './timeline/AutoEditDialog';
 import { BriefResponse } from './timeline/brief';
 import { clipNumbers, RevisionResponse } from './timeline/revise';
@@ -219,6 +220,17 @@ function App() {
       historyRef.current = nextHistory; setHistory(nextHistory);
     }
     setTimeline(next);
+  };
+  const placeVoiceAsset = (asset: Asset, updatedAssets: Asset[], startTick: number) => {
+    setAssets(updatedAssets);
+    const current = historyRef.current?.present;
+    if (!current) return;
+    try {
+      updateTimeline(addClip(current, asset, 'voice', startTick, `clip_${crypto.randomUUID().slice(0, 8)}`));
+      setTimelineError('');
+    } catch (e) {
+      setTimelineError(`Audio saved in the media bin. ${e instanceof Error ? e.message : String(e)}`);
+    }
   };
   const travelHistory = (move: (value: History<Timeline>) => History<Timeline>) => {
     if (coalesceRef.current) { window.clearTimeout(coalesceRef.current.timer); coalesceRef.current = null; }
@@ -461,16 +473,8 @@ function App() {
           </div>
           <button className="quiet" onClick={() => void generateCaptions()} disabled={captionBusy || saveMessage !== 'Saved' || !selectedClip || selectedClip.source_in_ms === null}>{captionBusy ? 'Transcribing locally…' : 'Auto captions for selected clip'}</button>
           <VoiceRecorder key={project.project_id} projectId={project.project_id} playhead={playhead} onStart={() => setPlaying(false)}
-            onSaved={(asset, updatedAssets, startTick) => {
-              setAssets(updatedAssets);
-              try {
-                const current = historyRef.current?.present ?? timeline;
-                updateTimeline(addClip(current, asset, 'voice', startTick, `clip_${crypto.randomUUID().slice(0, 8)}`));
-                setTimelineError('');
-              } catch (e) {
-                setTimelineError(`Voiceover saved in the media bin. ${e instanceof Error ? e.message : String(e)}`);
-              }
-            }} />
+            onSaved={placeVoiceAsset} />
+          <NarrationPanel key={`narration-${project.project_id}`} projectId={project.project_id} playhead={playhead} selectedAsset={selectedAsset} onSaved={placeVoiceAsset} />
           <TimelineEditor timeline={timeline} assets={assets} projectId={project.project_id} selectedId={selectedClipId} onSelect={setSelectedClipId} playhead={playhead} onPlayhead={seekTo} onChange={updateTimeline} issues={issues} error={timelineError} onError={setTimelineError} playing={playing} onTogglePlay={togglePlayback} timecode={formatTimecode(timeline, playhead)} onShortcuts={() => setShowShortcuts(true)} onRegisterZoomActions={registerZoomActions}/>
           <div className="editor-workbench">
             <section className="panel preview-panel"><div className="section-head"><div><h2>Preview</h2><span>{previewRender ? 'Quick preview render' : 'Rough preview — transitions, effects and titles show in Quick preview render'}</span></div><span className="panel-dot"/></div>

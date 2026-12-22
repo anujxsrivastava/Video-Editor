@@ -65,6 +65,9 @@ The editor sits next to the chat. Both work on the same timeline.
 - **Record voiceover**: position the playhead, click Record voiceover and grant the browser microphone
   access, then stop when done. The recording is saved locally as a WAV and placed on the Voice & SFX
   track, or left in the media bin if that range is occupied. Takes are limited to five minutes.
+- **Generate narration**: open the narration panel, edit your script, choose an installed Windows
+  desktop voice and generate. The WAV and script are saved with the project. Select an existing
+  generated narration in the media bin to reopen its script and create another take.
 - To use several songs, trim and place successive music clips on the Music track. Music automatically
   ducks under voice clips during export. The beat-synced auto-edit starts with a single chosen track.
 - **Auto captions**: select a video or voice clip, save the timeline, and click Auto captions for
@@ -140,6 +143,8 @@ Exports aim at −14 LUFS loudness (the level Instagram and YouTube use), with p
 Auto captions require a local whisper.cpp CPU build and compatible multilingual GGML model.
 Install these once from the official [whisper.cpp releases](https://github.com/ggml-org/whisper.cpp/releases)
 and [model repository](https://huggingface.co/ggerganov/whisper.cpp). The app never downloads models at runtime.
+Verified on Windows with the CPU build `b5907` (`whisper-bin-x64.zip`, SHA-256
+`ecca07b277d943e9b9f4712856a144b857271a6b333104e511e1988e80db582b`) and multilingual base weights.
 
 On Windows, place `whisper-cli.exe` and its bundled DLLs in `%LOCALAPPDATA%\OfflineVideoEditor\speech`.
 Place `ggml-base.bin` there too. The model is MIT licensed. Verify the published SHA-256 before

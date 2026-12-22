@@ -38,6 +38,7 @@ from poc.ingest.proxy import make_audio_preview, make_proxy, make_still_preview,
 from poc.ingest.recording import MAX_RECORDING_BYTES, RECORDING_FORMATS, normalize_recording
 from poc.models import ModelRegistryError
 from poc.perceive.captions import transcribe_clip
+from poc.perceive.narration import installed_voices, synthesize_narration
 from poc.perceive.footage import analyze_footage
 from poc.perceive.music import analyze_music
 from poc.project_assets import AssetImportError, ProjectAssetLibrary
@@ -68,7 +69,7 @@ def _project_root(data_dir: Path, project_id: str) -> Path:
 # for a newer server can tell the user to restart an old one (instead of failing with 404).
 CHAT_LIMIT = 300                 # messages kept per project
 CHAT_MAX_BYTES = 2 * 1024 * 1024
-API_LEVEL = 9   # 9: offline timed captions
+API_LEVEL = 10   # 10: Windows desktop speech narration
 
 
 def _library(root: Path) -> ProjectAssetLibrary:
@@ -134,6 +135,7 @@ def _asset_info(item, probe_cache: dict[str, dict[str, Any]], probe_lock: thread
         "file_name": Path(item.source_path).name, "duration_ms": item.duration_ms,
         # made by the editor (sound effects): not shown in the media bin, never offered as the song
         "generated": Path(item.source_path).parent.name == "sfx" and Path(item.source_path).name.startswith("sfx-"),
+        "metadata": {key: item.metadata[key] for key in ("narration_voice", "narration_script") if key in item.metadata},
         **cached, "thumbnail_count": 10 if cached.get("width") and cached.get("height") else 0,
     }
 
@@ -358,6 +360,44 @@ def create_app(*, data_dir: Path, token: str, allowed_hosts: tuple[str, ...],
         library = _library(_project_root(data_dir, pid))
         return {"assets": [_asset_info(item, app.state.asset_probe_cache, app.state.asset_probe_lock) for item in library.project.assets]}
 
+    def save_local_audio(root: Path, output: Path, metadata: dict[str, str] | None = None):
+        with app.state.timeline_lock:
+            library = _library(root)
+            imported = library.import_asset(output)
+            if imported.duplicate:
+                output.unlink(missing_ok=True)
+            elif metadata:
+                imported = imported.model_copy(update={"metadata": {**imported.metadata, **metadata}})
+                library.project = library.project.model_copy(update={"assets": [
+                    imported if item.asset_id == imported.asset_id else item for item in library.project.assets]})
+                library.save()
+            return {"asset_id": imported.asset_id, "assets": [
+                _asset_info(item, app.state.asset_probe_cache, app.state.asset_probe_lock) for item in library.project.assets]}
+
+    @app.get("/api/narration/voices")
+    def narration_voices():
+        try:
+            return {"voices": installed_voices()}
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/projects/{pid}/narration")
+    def create_narration(pid: str, body: dict[str, Any]):
+        root = _project_root(data_dir, pid)
+        text, voice = body.get("text"), body.get("voice")
+        if not isinstance(text, str) or not isinstance(voice, str) or set(body) != {"text", "voice"}:
+            raise HTTPException(422, "Narration requires a script and an installed voice")
+        recordings = root / "recordings"
+        recordings.mkdir(exist_ok=True)
+        output = recordings / f"Narration-{uuid.uuid4().hex[:12]}.wav"
+        try:
+            synthesize_narration(text, voice, output)
+            return save_local_audio(root, output, {"narration_voice": voice, "narration_script": text})
+        except (AssetImportError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            if not any(Path(item.source_path) == output for item in _library(root).project.assets):
+                output.unlink(missing_ok=True)
+            raise HTTPException(422, str(exc)) from exc
+
     @app.post("/api/projects/{pid}/recordings")
     async def import_recording(pid: str, request: Request):
         root = _project_root(data_dir, pid)
@@ -381,14 +421,7 @@ def create_app(*, data_dir: Path, token: str, allowed_hosts: tuple[str, ...],
 
             def save_recording():
                 normalize_recording(source, output, media_type)
-                with app.state.timeline_lock:
-                    library = _library(root)
-                    imported = library.import_asset(output)
-                    if imported.duplicate:
-                        output.unlink(missing_ok=True)
-                    assets = [_asset_info(item, app.state.asset_probe_cache, app.state.asset_probe_lock)
-                              for item in library.project.assets]
-                    return {"asset_id": imported.asset_id, "assets": assets}
+                return save_local_audio(root, output)
 
             try:
                 return await run_in_threadpool(save_recording)
