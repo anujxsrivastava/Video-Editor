@@ -11,6 +11,28 @@ const PAUSED_DRIFT_S = 0.02;    // paused: show the frame under the playhead
 const MAX_LEAD_S = 0.5;         // most we seek ahead to cover the seek itself
 const RESYNC_COOLDOWN_MS = 600; // no second re-sync of the same player within this time
 
+function primaryStyle(clip: TimelineClip | undefined, playhead: number): React.CSSProperties {
+  if (!clip) return {};
+  const transform = clip.transform ?? {};
+  const frames = clip.transform_keyframes ?? [];
+  let scaleX = Number(transform.scale_x ?? 1), scaleY = Number(transform.scale_y ?? 1);
+  let x = Number(transform.position_x ?? 0), y = Number(transform.position_y ?? 0);
+  if (frames.length) {
+    const progress = Math.max(0, Math.min(1, (playhead - clip.start_tick) / clip.duration_ticks));
+    const rightIndex = frames.findIndex(frame => frame.progress >= progress);
+    const right = frames[rightIndex < 0 ? frames.length - 1 : rightIndex];
+    const left = frames[Math.max(0, rightIndex < 0 ? frames.length - 1 : rightIndex - 1)];
+    const fraction = right.progress === left.progress ? 0 : (progress - left.progress) / (right.progress - left.progress);
+    scaleX = scaleY = left.zoom + (right.zoom - left.zoom) * fraction;
+    x = left.position_x + (right.position_x - left.position_x) * fraction;
+    y = left.position_y + (right.position_y - left.position_y) * fraction;
+  }
+  const clamp = (value: number, scale: number) => Math.max(-Math.abs(scale - 1) / 2, Math.min(Math.abs(scale - 1) / 2, value));
+  return { transform: `translate(${100 * clamp(x, scaleX)}%, ${100 * clamp(y, scaleY)}%) scale(${scaleX}, ${scaleY})`,
+    opacity: Number(transform.opacity ?? 1), objectFit: transform.fit_mode === 'contain_blur' ? 'contain' : 'cover',
+    objectPosition: transform.fit_mode === 'subject_crop' ? `${100 * Number(transform.focus_x ?? 0.5)}% ${100 * Number(transform.focus_y ?? 0.5)}%` : 'center' };
+}
+
 function OverlayMedia({ timeline, clip, projectId, playhead, playing }: Props & { clip: TimelineClip }) {
   const video = useRef<HTMLVideoElement | null>(null);
   const asset = timeline.assets.find(item => item.asset_id === clip.asset_id);
@@ -64,6 +86,13 @@ export function PreviewPlayer({ timeline, projectId, playhead, playing, seekSeri
     if (!el) return;
     const slot = slots.current[item.slot];
     slot.clip_id = item.clip_id;
+    if (timeline.assets.some(asset => asset.asset_id === item.asset_id && asset.kind === 'image')) {
+      slot.asset_id = item.asset_id;
+      el.pause();
+      el.removeAttribute('src');
+      el.load();
+      return;
+    }
     // seek once the file's metadata is in; a later load before then just changes the target
     el.dataset.seekMs = String(Math.max(0, item.source_ms));
     const seek = () => { el.currentTime = Number(el.dataset.seekMs) / 1000; };
@@ -96,6 +125,7 @@ export function PreviewPlayer({ timeline, projectId, playhead, playing, seekSeri
     });
     const source = playbackSource(timeline, 'video', playhead);
     if (!current || !source) { current?.pause(); return; }
+    if (timeline.assets.some(asset => asset.asset_id === source.asset_id && asset.kind === 'image')) return;
     // the clip's own sound plays with the preview (as in the render), at its clip gain
     const volume = clipVolume(timeline, source.clip_id);
     current.volume = volume;
@@ -125,6 +155,7 @@ export function PreviewPlayer({ timeline, projectId, playhead, playing, seekSeri
 
   const source = playbackSource(timeline, 'video', playhead);
   const mainStill = timeline.assets.find(asset => asset.asset_id === source?.asset_id && asset.kind === 'image');
+  const mainStyle = primaryStyle(timeline.clips.find(clip => clip.clip_id === source?.clip_id), playhead);
   const overlays = timeline.clips.filter(clip => (clip.track_id === 'overlay' || clip.track_id === 'captions') && clip.start_tick <= playhead
     && playhead < clip.start_tick + clip.duration_ticks);
   const ratio = timeline.settings.width / timeline.settings.height;
@@ -133,9 +164,10 @@ export function PreviewPlayer({ timeline, projectId, playhead, playing, seekSeri
     <div className="preview-canvas" style={{ width: `min(100%, ${220 * ratio}px)`, aspectRatio: ratio }}>
     {Array.from({ length: size }, (_, slot) => <video key={slot} ref={el => { players.current[slot] = el; }}
       className={show && slot === active ? 'preview-slot active' : 'preview-slot'}
+      style={slot === active ? mainStyle : undefined}
       preload="auto" muted playsInline aria-hidden={!(show && slot === active)} />)}
     {!show && <div className="preview-black" aria-label="Black gap" />}
-    {mainStill && <img className="preview-main-still" src={assetStillUrl(projectId, mainStill.asset_id)} alt="" />}
+    {mainStill && <img className="preview-main-still" style={mainStyle} src={assetStillUrl(projectId, mainStill.asset_id)} alt="" />}
     {overlays.map(clip => <OverlayMedia key={clip.clip_id} {...{ timeline, projectId, playhead, playing, seekSerial }} clip={clip} />)}
     </div>
   </div>;

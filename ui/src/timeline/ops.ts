@@ -2,6 +2,7 @@ export type TimelineAsset = {
   asset_id: string; kind: string; duration_ms?: number | null; text?: string;
   [key: string]: unknown;
 };
+export type TransformKeyframe = { progress: number; zoom: number; position_x: number; position_y: number };
 export type TimelineClip = {
   clip_id: string; asset_id: string; track_id: string; start_tick: number;
   duration_ticks: number; source_in_ms: number | null; source_out_ms: number | null;
@@ -10,6 +11,7 @@ export type TimelineClip = {
   effects?: Array<{ effect_id: string; parameters: Record<string, unknown> }>;
   audio?: { gain_db: number; pan: number; muted: boolean; fade_in_ms: number; fade_out_ms: number };
   transform?: Record<string, unknown>;
+  transform_keyframes?: TransformKeyframe[];
   [key: string]: unknown;
 };
 export type Timeline = {

@@ -24,6 +24,7 @@ from poc.render.aspect import fit_to_frame_to_file
 from poc.render.audio import encode_delivery_audio, render_audio_track
 from poc.render.export import ExportProfile, VerifyReport, get_profile, verify_render
 from poc.render.effects import build_effect_filters
+from poc.render.keyframes import build_keyframe_filter, build_static_transform
 from poc.render.overlays import VisualOverlay, composite_overlays
 from poc.render.text import ANIMATIONS, TextOverlay, _FONTS_DIR, _HEX_COLOR, _ass_filter, _write_ass
 from poc.render.transitions import Join, Segment, render_sequence_to_file
@@ -61,6 +62,9 @@ class VideoSegment:
     transition_frames: int
     vfilter: str = ""
     playback_rate: float = 1.0
+    fit_mode: str = "cover"
+    focus: tuple[float, float] = (0.5, 0.5)
+    source_crop: tuple[float, float, float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -345,15 +349,14 @@ class EditorRenderer:
         clip_order: list[str] = []
         filters_by_clip: dict[str, str] = {}
         for clip, start, end in visual_frame_ranges:
-            if not clip.effects:
-                continue
+            transform = clip.transform
+            if not all(math.isfinite(v) for v in (transform.scale_x, transform.scale_y, transform.position_x, transform.position_y)) or max(transform.scale_x, transform.scale_y) > 4:
+                raise EditorRenderError("Clip transform values must be finite and scale must be at most 4x")
+            left_handle_frames = round(clip.transition.duration_ticks * fps / (2 * tps)) if clip.transition else 0
             try:
                 filters_by_clip[clip.clip_id] = build_effect_filters(
                     clip.effects, width=settings.width, height=settings.height, fps=fps,
-                    left_handle_frames=(
-                        round(clip.transition.duration_ticks * fps / (2 * tps))
-                        if clip.transition is not None else 0
-                    ),
+                    left_handle_frames=left_handle_frames,
                     clip_frames=end-start,
                 )
             except ValueError as exc:
@@ -371,6 +374,15 @@ class EditorRenderer:
                 raise EditorRenderError(
                     f"effect '{clip.effects[0].effect_id}' is not renderable: {exc}"
                 ) from exc
+            if clip.transform_keyframes:
+                motion = build_keyframe_filter(clip.transform_keyframes, width=settings.width, height=settings.height,
+                                               clip_frames=end-start, left_handle_frames=left_handle_frames)
+                static = build_static_transform(transform.model_copy(update={"scale_x": 1, "scale_y": 1, "position_x": 0, "position_y": 0}),
+                                                width=settings.width, height=settings.height)
+            else:
+                motion = ""
+                static = build_static_transform(transform, width=settings.width, height=settings.height)
+            filters_by_clip[clip.clip_id] = ",".join(filter(None, (filters_by_clip[clip.clip_id], motion, static)))
         cursor = 0
         for clip, start, end in visual_frame_ranges:
             if start > cursor:
@@ -397,6 +409,10 @@ class EditorRenderer:
                 transition_in=transition_id, transition_frames=transition_frames,
                 vfilter=filters_by_clip.get(clip.clip_id, ""),
                 playback_rate=clip.playback_rate,
+                fit_mode=clip.transform.fit_mode,
+                focus=(clip.transform.focus_x, clip.transform.focus_y),
+                source_crop=(clip.transform.crop.x, clip.transform.crop.y, clip.transform.crop.width, clip.transform.crop.height)
+                if clip.transform.crop else None,
             ))
             clip_order.append(clip.clip_id)
             cursor = end
@@ -423,8 +439,8 @@ class EditorRenderer:
             start_frame = _frame(clip.start_tick, fps, tps)
             end_frame = _frame(clip.start_tick + clip.duration_ticks, fps, tps)
             if asset.kind in {"image", "video"}:
-                if clip.transition is not None or clip.effects:
-                    raise EditorRenderError("Visual overlays support placement and opacity; transitions and effects require the video track")
+                if clip.transition is not None or clip.effects or clip.transform_keyframes:
+                    raise EditorRenderError("Visual overlays support static placement and opacity; effects, transitions and keyframes require the video track")
                 transform = clip.transform
                 if not all(math.isfinite(v) for v in (transform.scale_x, transform.scale_y, transform.position_x, transform.position_y)):
                     raise EditorRenderError("Overlay transform values must be finite")
@@ -625,7 +641,7 @@ class EditorRenderer:
                                            duration_ms=round(frames * 1000 / plan.fps))
                         file = fit_to_frame_to_file(
                             still, temp_dir / f"image_{index:04d}.mp4", plan.width,
-                            plan.height, mode="cover", fps=plan.fps, cancel=cancel,
+                            plan.height, mode=item.fit_mode, focus=item.focus, fps=plan.fps, cancel=cancel, crop=item.source_crop,
                         )
                     else:
                         file = Path(item.path or "")
@@ -645,7 +661,8 @@ class EditorRenderer:
                     start_ms = int(item.source_in_ms or 0) - left_ms
                     stable_path = render_sequence_to_file(
                         [Segment(path=path, src_in_ms=start_ms, src_out_ms=start_ms + left_ms + span_ms,
-                                 vfilter=match.group(0), playback_rate=item.playback_rate)], [],
+                                 vfilter=match.group(0), playback_rate=item.playback_rate,
+                                 fit_mode=item.fit_mode, focus=item.focus, source_crop=item.source_crop)], [],
                         temp_dir / f"stable_{index:04d}.mp4", width=plan.width, height=plan.height,
                         fps=plan.fps, crf=12, preset="veryfast", input_seeking=True, cwd=temp_dir,
                         cancel=cancel,
@@ -674,6 +691,8 @@ class EditorRenderer:
                         path=path, src_in_ms=source_in, src_out_ms=source_in + round(base_ms * item.playback_rate),
                         vfilter=item.vfilter,
                         playback_rate=item.playback_rate,
+                        fit_mode=item.fit_mode if item.kind == "video" else "cover",
+                        focus=item.focus, source_crop=item.source_crop if item.kind == "video" else None,
                     ))
                     placement = placement_by_clip.get(item.clip_id)
                     audio_options.append({
@@ -794,6 +813,8 @@ class EditorRenderer:
                                 path=path, src_in_ms=source_in, src_out_ms=source_in + round(base_ms * item.playback_rate),
                                 vfilter=item.vfilter,
                                 playback_rate=item.playback_rate,
+                                fit_mode=item.fit_mode if item.kind == "video" else "cover",
+                                focus=item.focus, source_crop=item.source_crop if item.kind == "video" else None,
                             )))
 
                             # Add join to next segment (except for last segment in chunk)

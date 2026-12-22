@@ -11,7 +11,7 @@ import pytest
 
 from poc.execute import probe
 from poc.project_assets import ProjectAssetLibrary
-from poc.timeline.schema import Transform
+from poc.timeline.schema import Transform, TransformKeyframe
 from poc.timeline import (
     AudioProperties,
     Beat,
@@ -323,6 +323,47 @@ def test_still_can_be_placed_on_primary_video_track(tmp_path):
     assert len(frames) == 20
     assert frames[5][24, 32, 0] > 200
     assert int(frames[15][24, 32, 1]) - int(frames[5][24, 32, 1]) > 50
+
+
+def test_manual_zoom_and_position_keyframes_change_framing(tmp_path):
+    import av
+    from PIL import Image
+    from poc.execute.editor_render import render_editor_timeline
+
+    path = tmp_path / "split.png"
+    image = Image.new("RGB", (64, 48), "blue")
+    image.paste("red", (0, 0, 32, 48))
+    image.save(path)
+    library, assets = _project(tmp_path, path)
+    asset = assets[path.name]
+    clip = _visual_clip("still", asset, "video", 0, 2000).model_copy(update={"transform_keyframes": [
+        TransformKeyframe(progress=0, zoom=1), TransformKeyframe(progress=1, zoom=2, position_x=0.5)]})
+    result = render_editor_timeline(_timeline([asset], [clip], 2000), library, tmp_path / "motion.mp4")
+    with av.open(str(result.out_path)) as container:
+        frames = [frame.to_ndarray(format="rgb24") for frame in container.decode(video=0)]
+    assert len(frames) == 20
+    assert frames[0][24, 48, 2] > 180
+    assert frames[-1][24, 48, 0] > 180
+
+
+def test_primary_source_crop_selects_requested_region(tmp_path):
+    import av
+    from PIL import Image
+    from poc.timeline.schema import CropRect
+    from poc.execute.editor_render import render_editor_timeline
+
+    path = tmp_path / "crop.png"
+    image = Image.new("RGB", (64, 48), "blue")
+    image.paste("red", (0, 0, 32, 48))
+    image.save(path)
+    library, assets = _project(tmp_path, path)
+    asset = assets[path.name]
+    clip = _visual_clip("still", asset, "video", 0, 1000).model_copy(update={"transform": Transform(crop=CropRect(x=0.5, y=0, width=0.5, height=1))})
+    result = render_editor_timeline(_timeline([asset], [clip], 1000), library, tmp_path / "crop.mp4")
+    with av.open(str(result.out_path)) as container:
+        frame = next(container.decode(video=0)).to_ndarray(format="rgb24")
+    assert frame[:, :, 2].mean() > 180
+    assert frame[:, :, 0].mean() < 60
 
 
 def test_non_renderable_effect_is_rejected_clearly(tmp_path):

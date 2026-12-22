@@ -1,12 +1,12 @@
 import React from 'react';
 import { EditorCatalogue } from '../api';
 import { TITLE_ANIMATION_NAMES } from './AutoEditDialog';
-import { setPlaybackRate, Timeline, TimelineClip } from './ops';
+import { setPlaybackRate, Timeline, TimelineClip, TransformKeyframe } from './ops';
 
-type Props = { timeline: Timeline; clip: TimelineClip | null; catalogue: EditorCatalogue | null;
+type Props = { timeline: Timeline; clip: TimelineClip | null; catalogue: EditorCatalogue | null; playhead: number;
   onChange: (timeline: Timeline, historyKey?: string) => void; onCoalesceEnd?: (historyKey: string) => void };
 
-export function Inspector({ timeline, clip, catalogue, onChange, onCoalesceEnd }: Props) {
+export function Inspector({ timeline, clip, catalogue, playhead, onChange, onCoalesceEnd }: Props) {
   const [speedError, setSpeedError] = React.useState('');
   React.useEffect(() => setSpeedError(''), [clip?.clip_id]);
   if (!clip) return <aside className="inspector panel"><h2>Inspector</h2><p>Select a clip to edit its settings.</p></aside>;
@@ -39,7 +39,20 @@ export function Inspector({ timeline, clip, catalogue, onChange, onCoalesceEnd }
     ? { ...item, metadata: { ...(item.metadata ?? {}), title_style: { ...titleStyle, ...patch, by: 'user' } } } : item) }, field ? fieldKey(field) : undefined);
   const setTextY = (position_y: number) => updateClip({ transform: { ...(clip.transform as object ?? {}), position_y } }, 'text-y');
   const visualOverlay = clip.track_id === 'overlay' && (asset?.kind === 'image' || asset?.kind === 'video');
+  const primaryVisual = clip.track_id === 'video' && (asset?.kind === 'image' || asset?.kind === 'video');
   const changeTransform = (field: string, value: number) => updateClip({ transform: { ...(clip.transform ?? {}), [field]: value } }, field);
+  const keyframes = clip.transform_keyframes ?? [];
+  const setKeyframe = (index: number, field: keyof TransformKeyframe, value: number) => updateClip({
+    transform_keyframes: keyframes.map((frame, i) => i === index ? { ...frame, [field]: value } : frame),
+  }, `keyframe-${index}-${field}`);
+  const crop = (clip.transform?.crop as { x: number; y: number; width: number; height: number } | null | undefined) ?? null;
+  const addKeyframe = () => {
+    const progress = Math.max(0, Math.min(1, Math.round((playhead - clip.start_tick) / clip.duration_ticks * 1000) / 1000));
+    if (keyframes.some(frame => frame.progress === progress) || keyframes.length >= 16) return;
+    const frame = { progress, zoom: Math.max(1, Number(clip.transform?.scale_x ?? 1)),
+      position_x: Number(clip.transform?.position_x ?? 0), position_y: Number(clip.transform?.position_y ?? 0) };
+    updateClip({ transform_keyframes: [...keyframes, frame].sort((a, b) => a.progress - b.progress) });
+  };
 
   return <aside className="inspector panel">
     <h2>Inspector</h2><p className="inspector-subtitle">{asset?.kind === 'text' ? 'Text title' : asset?.kind ?? 'Clip'} · {clip.clip_id}</p>
@@ -59,6 +72,24 @@ export function Inspector({ timeline, clip, catalogue, onChange, onCoalesceEnd }
         {field: 'opacity', label: 'Opacity', min: 0, max: 1, initial: 1}]).map(({field, label, min, max, initial}) =>
         <label key={field}>{label}<input type="range" min={min} max={max} step="0.01" value={Number(clip.transform?.[field] ?? initial)}
           onChange={event => changeTransform(field, Number(event.target.value))} {...fieldBlur(field)} /></label>)}
+    </section>}
+    {primaryVisual && <section className="inspector-group"><h3>Framing & motion</h3>
+      <label>Fit<select value={String(clip.transform?.fit_mode ?? 'cover')} onChange={event => updateClip({ transform: { ...clip.transform, fit_mode: event.target.value } })}>
+        <option value="cover">Fill frame</option><option value="contain_blur">Fit with blurred background</option><option value="subject_crop">Subject-centered crop</option>
+      </select></label>
+      {clip.transform?.fit_mode === 'subject_crop' && (['focus_x', 'focus_y'] as const).map(field =>
+        <label key={field}>{field === 'focus_x' ? 'Subject horizontal' : 'Subject vertical'}<input type="range" min="0" max="1" step="0.01" value={Number(clip.transform?.[field] ?? 0.5)} onChange={event => changeTransform(field, Number(event.target.value))} {...fieldBlur(field)} /></label>)}
+      <label className="check-label"><input type="checkbox" checked={!!crop} onChange={event => updateClip({ transform: { ...clip.transform, crop: event.target.checked ? { x: 0, y: 0, width: 1, height: 1 } : null } })}/> Custom source crop</label>
+      {crop && ([['x', 1 - crop.width], ['y', 1 - crop.height], ['width', 1 - crop.x], ['height', 1 - crop.y]] as const).map(([field, maximum]) =>
+        <label key={field}>{field}<input type="range" min={field === 'width' || field === 'height' ? 0.05 : 0} max={maximum} step="0.01" value={crop[field]}
+          onChange={event => updateClip({ transform: { ...clip.transform, crop: { ...crop, [field]: Number(event.target.value) } } }, `crop-${field}`)} {...fieldBlur(`crop-${field}`)}/></label>)}
+      {!keyframes.length && <><label>Zoom<input type="range" min="0.5" max="4" step="0.05" value={Number(clip.transform?.scale_x ?? 1)} onChange={event => updateClip({ transform: { ...clip.transform, scale_x: Number(event.target.value), scale_y: Number(event.target.value) } }, 'zoom')} {...fieldBlur('zoom')}/></label>
+        {(['position_x', 'position_y'] as const).map(field => <label key={field}>{field === 'position_x' ? 'Horizontal position' : 'Vertical position'}<input type="range" min="-0.5" max="0.5" step="0.01" value={Number(clip.transform?.[field] ?? 0)} onChange={event => changeTransform(field, Number(event.target.value))} {...fieldBlur(field)}/></label>)}</>}
+      <button className="quiet" disabled={keyframes.length >= 16} onClick={addKeyframe}>Add motion keyframe at playhead</button>
+      {keyframes.map((frame, i) => <div key={frame.progress} className="effect-editor">
+        <div><strong>{Math.round(frame.progress * 100)}% of clip</strong><button className="icon-button" onClick={() => updateClip({ transform_keyframes: keyframes.filter((_, index) => index !== i) })}>×</button></div>
+        {(['zoom', 'position_x', 'position_y'] as const).map(field => <label key={field}>{field === 'zoom' ? 'Zoom' : field === 'position_x' ? 'Horizontal' : 'Vertical'}<input type="range" min={field === 'zoom' ? 1 : -0.5} max={field === 'zoom' ? 4 : 0.5} step="0.01" value={frame[field]} onChange={event => setKeyframe(i, field, Number(event.target.value))} {...fieldBlur(`keyframe-${i}-${field}`)} /></label>)}
+      </div>)}
     </section>}
     {clip.source_in_ms !== null && clip.source_out_ms !== null && <section className="inspector-group"><h3>Playback speed</h3>
       <label>Speed<select value={clip.playback_rate ?? 1} onChange={event => {

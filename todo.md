@@ -263,7 +263,7 @@ Jo abhi nahi hai (complete editor ke liye):
 Speed changes (slow-mo, 2x): constant playback speed 0.5x–2x added to renderer, Inspector and Director; the current timeline duration stays fixed.
 Auto subtitles / captions: local whisper.cpp adapter, editable Captions track, source-linked cue timing and model registry verification implemented. Integration tests exercise the adapter and timed output; an installed Whisper model and real speech recognition verification are still required.
 Picture-in-picture / logo / sticker overlay: image/video overlay compositing, position, scale and opacity added, with transparent image support and live preview.
-Manual keyframe animation (clip ko khud move/zoom karna): schema me jagah hai, renderer use nahi karta. Abhi sirf ready-made zoom/pan effects hain.
+Manual keyframe animation: primary video/still clips now support interpolated zoom/position keyframes, static crop/scale, and three aspect fitting modes. Overlay placement remains static.
 Ek edit me multiple songs manually Music track par lag sakte hain. Local microphone voiceover recording, Voice & SFX preview, aur export mein voice/music ducking added. Automatic beat selection starts with one song.
 Installer (.exe): packaging/ me script hai, lekin maine is session me usse build ya test nahi kiya.
 Quality ka asli test: todo.md ka “P1 evaluation” (asli logon se edits rate karwana) abhi tak nahi hua. Bina iske ye kehna mushkil hai ki edits kitne achhe lagte hain.

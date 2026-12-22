@@ -13,7 +13,7 @@ from poc.ingest.normalize import (
     build_normalize_filter,
     normalize_asset,
 )
-from poc.render.aspect import build_fit_filter
+from poc.render.aspect import build_fit_filter, source_crop_filter
 from poc.timeline import MediaAsset
 from poc.render._process import run_ffmpeg_atomic
 
@@ -38,6 +38,9 @@ class Segment:
     src_out_ms: int
     vfilter: str = ""
     playback_rate: float = 1.0
+    fit_mode: str = "cover"
+    focus: tuple[float, float] = (0.5, 0.5)
+    source_crop: tuple[float, float, float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -144,8 +147,10 @@ def build_sequence_graph(segments, joins, *, width: int, height: int, fps: int,
         # the frame rate xfade needs is kept.
         lead = _preroll_frames(source_start_ms / rate, fps) if input_seeking else round(source_start_ms * fps / (1000 * rate))
         norm = build_normalize_filter(normalized)
+        if segment.source_crop is not None:
+            norm += "," + source_crop_filter(segment.source_crop)
         fit = build_fit_filter(
-            normalized.width, normalized.height, width, height, "cover", (0.5, 0.5)
+            normalized.width, normalized.height, width, height, segment.fit_mode, segment.focus
         )
         fit = fit.replace("[0:v]", f"[norm{index}]", 1).replace("[outv]", f"[fit{index}]")
         graph.append(

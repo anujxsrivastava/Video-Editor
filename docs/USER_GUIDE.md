@@ -79,6 +79,11 @@ The editor sits next to the chat. Both work on the same timeline.
   - audio gain, pan and fades;
   - for a visual overlay: width, height, horizontal/vertical placement and opacity. Drop image
     or video media on the Overlay track. Transparent PNG logos retain their transparency;
+  - for a primary footage or still clip: choose fill, blurred-background fit or subject crop.
+    Adjust the source crop, zoom and position. To animate zoom and position, put the playhead
+    at a desired point and add a motion keyframe, then repeat at another point. Up to 16
+    keyframes are interpolated over the clip. Use the quick render to inspect precise cropping,
+    blurred backgrounds and effects;
   - for a title: its text, **Animation** (simple fade, pop, slide up, typewriter, words pop in,
     neon glow, lower third), **Colour** and vertical position.
 - **Keyboard**

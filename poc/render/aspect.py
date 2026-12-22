@@ -74,13 +74,23 @@ def fit_graph_for(
     height: int,
     mode: str,
     focus: tuple[float, float],
+    crop: tuple[float, float, float, float] | None = None,
 ) -> str:
     """Build an input graph that normalizes the source before fitting it."""
     normalized = normalize_asset(asset)
     _validate_fit_args(normalized.width, normalized.height, width, height, mode, focus)
     fit = build_fit_filter(normalized.width, normalized.height, width, height, mode, focus)
     normalization = build_normalize_filter(normalized)
+    if crop is not None:
+        normalization += "," + source_crop_filter(crop)
     return fit.replace("[0:v]", f"[0:v]{normalization},", 1)
+
+
+def source_crop_filter(crop: tuple[float, float, float, float]) -> str:
+    x, y, w, h = crop
+    if not all(math.isfinite(value) and 0 <= value <= 1 for value in crop) or w <= 0 or h <= 0 or x + w > 1 or y + h > 1:
+        raise ValueError("Source crop must fit within the normalized frame")
+    return f"crop=max(2\\,iw*{w:.12g}):max(2\\,ih*{h:.12g}):iw*{x:.12g}:ih*{y:.12g}"
 
 
 def fit_to_frame_to_file(
@@ -92,6 +102,7 @@ def fit_to_frame_to_file(
     focus: tuple[float, float] = (0.5, 0.5),
     fps: int = 30,
     cancel: Callable[[], bool] | None = None,
+    crop: tuple[float, float, float, float] | None = None,
 ) -> Path:
     """Encode a fitted video with optional blurred bands or subject framing."""
     if asset.uri is None:
@@ -101,7 +112,7 @@ def fit_to_frame_to_file(
     if fps <= 0:
         raise ValueError("Output frame rate must be positive")
     _validate_fit_args(normalized.width, normalized.height, width, height, mode, focus)
-    graph = fit_graph_for(asset, width, height, mode, focus)
+    graph = fit_graph_for(asset, width, height, mode, focus, crop)
     if asset.kind == "image":
         duration_ms = asset.duration_ms or 5000
         input_args = ["-noautorotate", "-loop", "1", "-framerate", str(fps), "-t", str(duration_ms / 1000),

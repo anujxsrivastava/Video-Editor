@@ -479,7 +479,7 @@ function App() {
               <audio ref={voiceAudioRef} src={playbackVoiceUrl || undefined} preload="auto" />
               <button className="quiet preview-render" disabled={!readiness?.ok || checking || job?.status === 'running'} onClick={() => void startRender(true)}>Quick preview render</button>
             </section>
-            <Inspector timeline={timeline} clip={selectedClip} catalogue={catalogue} onChange={updateTimeline} onCoalesceEnd={endCoalesce}/>
+            <Inspector timeline={timeline} clip={selectedClip} catalogue={catalogue} playhead={playhead} onChange={updateTimeline} onCoalesceEnd={endCoalesce}/>
             <section className="panel export-panel"><div className="section-head"><div><h2>Export</h2><span>{checking ? 'Checking timeline…' : readiness?.ok ? 'Ready to export' : 'Resolve timeline issues'}</span></div><span className={`readiness-dot ${readiness?.ok ? 'ready' : ''}`}/></div>
               {!readiness?.ok && readiness?.error && <p className="readiness-error">{readiness.error}</p>}
               <p className={`save-state ${saveMessage === 'Saved' ? 'saved' : ''}`}>{saveMessage}</p>

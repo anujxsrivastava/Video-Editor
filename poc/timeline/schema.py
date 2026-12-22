@@ -282,6 +282,9 @@ class Transform(_Strict):
     position_x: float = 0.0
     position_y: float = 0.0
     opacity: float = Field(default=1.0, ge=0.0, le=1.0)
+    fit_mode: Literal["cover", "contain_blur", "subject_crop"] = "cover"
+    focus_x: float = Field(default=0.5, ge=0.0, le=1.0)
+    focus_y: float = Field(default=0.5, ge=0.0, le=1.0)
 
 
 class AudioProperties(_Strict):
@@ -682,6 +685,14 @@ class AnimationRef(_Strict):
     animation_id: Literal["fade", "move", "scale", "opacity"]
 
 
+class TransformKeyframe(_Strict):
+    """A zoom and position at a normalized point within a clip."""
+    progress: float = Field(ge=0.0, le=1.0)
+    zoom: float = Field(default=1.0, ge=1.0, le=4.0)
+    position_x: float = Field(default=0.0, ge=-0.5, le=0.5)
+    position_y: float = Field(default=0.0, ge=-0.5, le=0.5)
+
+
 class EditorClip(_Strict):
     """A stable scene/clip placement that references an asset and track."""
 
@@ -698,8 +709,16 @@ class EditorClip(_Strict):
     transition: TransitionRef | None = None
     effects: list[EffectRef] = Field(default_factory=list)
     animations: list[AnimationRef] = Field(default_factory=list)
+    transform_keyframes: list[TransformKeyframe] = Field(default_factory=list, max_length=16)
     score: float | None = None
     rationale: dict[str, float] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _ordered_keyframes(self) -> "EditorClip":
+        positions = [keyframe.progress for keyframe in self.transform_keyframes]
+        if positions != sorted(set(positions)):
+            raise ValueError("Transform keyframes must be sorted with unique positions")
+        return self
 
 
 class TimelineMarker(_Strict):
