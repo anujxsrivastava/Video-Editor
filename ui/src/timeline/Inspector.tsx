@@ -1,12 +1,14 @@
 import React from 'react';
 import { EditorCatalogue } from '../api';
 import { TITLE_ANIMATION_NAMES } from './AutoEditDialog';
-import { Timeline, TimelineClip } from './ops';
+import { setPlaybackRate, Timeline, TimelineClip } from './ops';
 
 type Props = { timeline: Timeline; clip: TimelineClip | null; catalogue: EditorCatalogue | null;
   onChange: (timeline: Timeline, historyKey?: string) => void; onCoalesceEnd?: (historyKey: string) => void };
 
 export function Inspector({ timeline, clip, catalogue, onChange, onCoalesceEnd }: Props) {
+  const [speedError, setSpeedError] = React.useState('');
+  React.useEffect(() => setSpeedError(''), [clip?.clip_id]);
   if (!clip) return <aside className="inspector panel"><h2>Inspector</h2><p>Select a clip to edit its settings.</p></aside>;
   const asset = timeline.assets.find(item => item.asset_id === clip.asset_id);
   const fieldKey = (field: string) => `${clip.clip_id}:${field}`;
@@ -47,6 +49,15 @@ export function Inspector({ timeline, clip, catalogue, onChange, onCoalesceEnd }
       <label>Colour<input type="color" aria-label="Title colour" value={String(titleStyle.color ?? '#ffffff')} onChange={event => setTitleStyle({ color: event.target.value.toUpperCase() }, 'title-color')} {...fieldBlur('title-color')} /></label>
       <label>Vertical position <input type="number" min="0" max="1" step="0.01" value={Number((clip.transform as any)?.position_y ?? 0)} onChange={event => setTextY(Number(event.target.value))} {...fieldBlur('text-y')} /></label>
     </section> : null}
+    {clip.source_in_ms !== null && clip.source_out_ms !== null && <section className="inspector-group"><h3>Playback speed</h3>
+      <label>Speed<select value={clip.playback_rate ?? 1} onChange={event => {
+        try { onChange(setPlaybackRate(timeline, clip.clip_id, Number(event.target.value))); setSpeedError(''); }
+        catch (error) { setSpeedError(error instanceof Error ? error.message : String(error)); }
+      }}>
+        {[0.5, 0.75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}x</option>)}
+      </select></label>
+      {speedError && <p role="alert">{speedError}</p>}
+    </section>}
     <section className="inspector-group"><h3>Transition in</h3>
       <label>Type<select value={transition?.transition_id ?? 'cut'} onChange={event => setTransition(event.target.value)}>
         {transitionList.map(item => <option key={item.transition_id} value={item.transition_id}>{item.name}</option>)}

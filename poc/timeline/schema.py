@@ -692,6 +692,7 @@ class EditorClip(_Strict):
     duration_ticks: int = Field(gt=0)
     source_in_ms: int | None = Field(default=None, ge=0)
     source_out_ms: int | None = Field(default=None, ge=0)
+    playback_rate: float = Field(default=1.0, ge=0.5, le=2.0)
     transform: Transform = Field(default_factory=Transform)
     audio: AudioProperties | None = None
     transition: TransitionRef | None = None

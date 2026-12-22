@@ -59,6 +59,7 @@ class VideoSegment:
     transition_in: str
     transition_frames: int
     vfilter: str = ""
+    playback_rate: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,7 @@ class AudioPlacement:
     muted: bool
     fade_in_ms: int
     fade_out_ms: int
+    playback_rate: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -302,12 +304,12 @@ class EditorRenderer:
             kind = asset.kind if asset is not None else project_asset.kind
             if kind in {"video", "audio", "music"}:
                 source_in, source_out = _source_range(clip, project_asset)
-                source_frames = (source_out - source_in) * fps / 1000
+                source_frames = (source_out - source_in) * fps / (1000 * clip.playback_rate)
                 start_frame = _frame(clip.start_tick, fps, tps)
                 end_frame = _frame(clip.start_tick + clip.duration_ticks, fps, tps)
                 duration_frames = end_frame - start_frame
                 if abs(source_frames - duration_frames) > 1:
-                    raise EditorRenderError("speed changes are not supported yet")
+                    raise EditorRenderError("source range does not match duration at the clip's playback speed")
 
         timeline_frames = _frame(tl.duration_ticks, fps, tps)
         visual_frame_ranges = []
@@ -392,6 +394,7 @@ class EditorRenderer:
                 start_frame=start, duration_frames=end-start,
                 transition_in=transition_id, transition_frames=transition_frames,
                 vfilter=filters_by_clip.get(clip.clip_id, ""),
+                playback_rate=clip.playback_rate,
             ))
             clip_order.append(clip.clip_id)
             cursor = end
@@ -462,6 +465,7 @@ class EditorRenderer:
                 duration_ms=round((end_frame-start_frame) * 1000 / fps),
                 gain_db=props.gain_db, pan=props.pan, muted=muted,
                 fade_in_ms=props.fade_in_ms, fade_out_ms=props.fade_out_ms,
+                playback_rate=clip.playback_rate,
             )
             audio_placements.append(placement)
             if not muted:
@@ -508,7 +512,7 @@ class EditorRenderer:
         for placement in external:
             cmd.extend([
                 "-ss", f"{placement.source_in_ms/1000:.12g}",
-                "-t", f"{placement.duration_ms/1000:.12g}",
+                "-t", f"{placement.duration_ms * placement.playback_rate/1000:.12g}",
                 "-i", placement.path,
             ])
         filters = [
@@ -519,6 +523,7 @@ class EditorRenderer:
         for index, placement in enumerate(external, start=1):
             duration = placement.duration_ms / 1000
             filters_for_placement = [
+                *([f"atempo={placement.playback_rate:.12g}"] if placement.playback_rate != 1.0 else []),
                 f"atrim=duration={duration:.12g}", "asetpts=PTS-STARTPTS", "apad",
                 "aresample=48000", "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo",
             ]
@@ -595,27 +600,27 @@ class EditorRenderer:
                     if match is None:
                         continue
                     self._check_cancel(cancel)
-                    left_ms = min(int(item.source_in_ms or 0), round(item.transition_frames * 1000 / plan.fps))
+                    left_ms = min(int(item.source_in_ms or 0), round(item.transition_frames * 1000 / plan.fps * item.playback_rate))
                     right_frames = (plan.video_segments[index + 1].transition_frames
                                     if index + 1 < len(plan.video_segments) else 0)
-                    span_ms = round((item.duration_frames + right_frames) * 1000 / plan.fps)
+                    span_ms = round((item.duration_frames + right_frames) * 1000 / plan.fps * item.playback_rate)
                     start_ms = int(item.source_in_ms or 0) - left_ms
                     stable_path = render_sequence_to_file(
                         [Segment(path=path, src_in_ms=start_ms, src_out_ms=start_ms + left_ms + span_ms,
-                                 vfilter=match.group(0))], [],
+                                 vfilter=match.group(0), playback_rate=item.playback_rate)], [],
                         temp_dir / f"stable_{index:04d}.mp4", width=plan.width, height=plan.height,
                         fps=plan.fps, crf=12, preset="veryfast", input_seeking=True, cwd=temp_dir,
                         cancel=cancel,
                     )
                     rest = (item.vfilter[:match.start()] + item.vfilter[match.end():]).replace(",,", ",").strip(",")
-                    stable[index] = (stable_path, left_ms, rest)
+                    stable[index] = (stable_path, round(left_ms / item.playback_rate), rest)
 
                 def video_segment(index: int, segment: Segment) -> Segment:
                     if index not in stable:
                         return segment
                     stable_path, left_ms, rest = stable[index]
                     return Segment(path=stable_path, src_in_ms=left_ms,
-                                   src_out_ms=left_ms + segment.src_out_ms - segment.src_in_ms, vfilter=rest)
+                                   src_out_ms=left_ms + round((segment.src_out_ms - segment.src_in_ms) / segment.playback_rate), vfilter=rest)
 
                 actual_segments: list[Segment] = []
                 actual_joins: list[Join] = []
@@ -628,8 +633,9 @@ class EditorRenderer:
                                  round(left_frames * 1000 / plan.fps) if item.kind == "image" else
                                  int(item.source_in_ms or 0))
                     actual_segments.append(Segment(
-                        path=path, src_in_ms=source_in, src_out_ms=source_in + base_ms,
+                        path=path, src_in_ms=source_in, src_out_ms=source_in + round(base_ms * item.playback_rate),
                         vfilter=item.vfilter,
+                        playback_rate=item.playback_rate,
                     ))
                     placement = placement_by_clip.get(item.clip_id)
                     audio_options.append({
@@ -747,8 +753,9 @@ class EditorRenderer:
                                          round(left_frames * 1000 / plan.fps) if item.kind == "image" else
                                          int(item.source_in_ms or 0))
                             chunk_segments.append(video_segment(i, Segment(
-                                path=path, src_in_ms=source_in, src_out_ms=source_in + base_ms,
+                                path=path, src_in_ms=source_in, src_out_ms=source_in + round(base_ms * item.playback_rate),
                                 vfilter=item.vfilter,
+                                playback_rate=item.playback_rate,
                             )))
 
                             # Add join to next segment (except for last segment in chunk)

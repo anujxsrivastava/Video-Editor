@@ -29,7 +29,7 @@ from poc.perceive.shots import NEEDS_FACES, TAG_LABELS, TAG_SINGULAR
 from poc.timeline import EditorClip, EditorTimeline, EffectRef, MediaAsset, TransitionRef
 
 Intent = Literal["remove", "trim", "length", "transition", "look", "motion", "title", "undo", "redo",
-                 "explain", "retime", "unsupported", "unknown", "multiple", "footage", "describe", "style"]
+                 "explain", "retime", "speed", "unsupported", "unknown", "multiple", "footage", "describe", "style"]
 
 MIN_CLIP_MS = 200
 FADE_MS = 400
@@ -50,7 +50,7 @@ class Operation(BaseModel):
 
     op: Literal["remove_clips", "trim_clip", "cut_range", "set_length", "set_transitions", "set_transition",
                 "adjust_look", "clear_look", "add_motion", "set_title", "remove_title", "replace_source",
-                "apply_style", "set_look", "add_effect", "style_transitions", "add_accents", "add_sfx", "title_style"]
+                "apply_style", "set_look", "add_effect", "style_transitions", "add_accents", "add_sfx", "title_style", "set_speed"]
     clip_ids: list[str] = Field(default_factory=list)
     side: Literal["start", "end"] | None = None
     ms: int | None = None
@@ -525,9 +525,17 @@ def parse_revision(text: str, timeline: EditorTimeline, footage: Footage | None 
         intent, ops, summary, questions, answer = found
         return result(intent, ops, summary, questions=questions, answer=answer)
 
-    # 3. speed changes are not renderable yet
-    if re.search(r"\b(?:slow[\s-]?mo(?:tion)?|slowmo|speed up|speed it up|fast[\s-]?forward|reverse|\d(?:\.\d)?x speed|\d(?:\.\d)?x)\b", t) and ids:
-        return result("unsupported", questions=["Speed changes (slow motion, 2x) are not supported by the renderer yet."])
+    # 3. Constant playback speed while retaining the selected beat-aligned timeline range.
+    speed = re.search(r"\b(?:slow[\s-]?mo(?:tion)?|slowmo|speed up|speed it up|fast[\s-]?forward|reverse|\d+(?:\.\d+)?x)\b", t)
+    if speed and ids:
+        if speed.group() == "reverse":
+            return result("unsupported", questions=["Reverse playback is not supported yet."])
+        explicit = re.search(r"\b(\d+(?:\.\d+)?)x\b", t)
+        rate = float(explicit.group(1)) if explicit else (0.5 if speed.group().startswith("slow") else 2.0)
+        if not 0.5 <= rate <= 2.0:
+            return result("speed", questions=["Choose a playback speed between 0.5x and 2x."])
+        return result("speed", [Operation(op="set_speed", clip_ids=ids, amount=rate)],
+                      [f"Set playback speed to {rate:g}x while keeping the cut timing."])
 
     # 4. overall pace -> new auto-edit with another mood
     pace = re.search(r"\b(?:faster|quicker|more cuts|more energy|more energetic|snappier|tez|slower|calmer|fewer cuts|"
@@ -726,7 +734,7 @@ def _fit_music_and_length(tl: EditorTimeline, clips: list[EditorClip]) -> Editor
             new_dur = visual_end - c.start_tick
             update = {"duration_ticks": new_dur}
             if c.source_in_ms is not None and c.track_id != "overlay":
-                update["source_out_ms"] = c.source_in_ms + int(round(_ms(tl, new_dur)))
+                update["source_out_ms"] = c.source_in_ms + int(round(_ms(tl, new_dur) * c.playback_rate))
             c = c.model_copy(update=update)
         fitted.append(c)
     markers = [m for m in tl.markers if m.position_tick < visual_end]
@@ -758,9 +766,9 @@ def _remove_range(tl: EditorTimeline, clip: EditorClip, side: str, ms: float) ->
         if c.clip_id == clip.clip_id:
             update: dict = {"duration_ticks": c.duration_ticks - delta}
             if side == "start" and c.source_in_ms is not None:
-                update["source_in_ms"] = c.source_in_ms + int(round(ms))
+                update["source_in_ms"] = c.source_in_ms + int(round(ms * c.playback_rate))
             if side == "end" and c.source_out_ms is not None:
-                update["source_out_ms"] = c.source_out_ms - int(round(ms))
+                update["source_out_ms"] = c.source_out_ms - int(round(ms * c.playback_rate))
             c = c.model_copy(update=update)
         clips.append(c)
     clips = _ripple(tl, clips, clip.start_tick + clip.duration_ticks, delta)
@@ -797,17 +805,17 @@ def _cut_range(tl: EditorTimeline, start: int, end: int) -> EditorTimeline:
         elif cs < start and ce > end:                           # the range is inside this clip
             update = {"duration_ticks": c.duration_ticks - delta}
             if c.source_out_ms is not None:
-                update["source_out_ms"] = c.source_out_ms - int(round(_ms(tl, delta)))
+                update["source_out_ms"] = c.source_out_ms - int(round(_ms(tl, delta) * c.playback_rate))
             out.append(c.model_copy(update=update))
         elif cs < start:                                        # clip runs into the range: cut its end
             update = {"duration_ticks": start - cs}
             if c.source_out_ms is not None:
-                update["source_out_ms"] = c.source_out_ms - int(round(_ms(tl, ce - start)))
+                update["source_out_ms"] = c.source_out_ms - int(round(_ms(tl, ce - start) * c.playback_rate))
             out.append(c.model_copy(update=update))
         else:                                                   # clip starts inside the range: cut its start
             update = {"start_tick": start, "duration_ticks": ce - end}
             if c.source_in_ms is not None:
-                update["source_in_ms"] = c.source_in_ms + int(round(_ms(tl, end - cs)))
+                update["source_in_ms"] = c.source_in_ms + int(round(_ms(tl, end - cs) * c.playback_rate))
             out.append(c.model_copy(update=update))
     return _fit_music_and_length(tl, out)
 
@@ -838,6 +846,21 @@ def apply_operations(timeline: EditorTimeline, operations: list[Operation],
                 tl = _fit_music_and_length(tl, rest)
             if tl.markers:
                 notes.append("Removed whole clips, so later cuts stay on the beat.")
+        elif op.op == "set_speed":
+            rate = op.amount
+            if rate is None or not 0.5 <= rate <= 2.0:
+                raise ValueError("Playback speed must be between 0.5x and 2x")
+            assets = {asset.asset_id: asset for asset in tl.assets}
+            for cid in op.clip_ids:
+                clip = by_id[cid]
+                asset = assets[clip.asset_id]
+                if clip.source_in_ms is None or asset.duration_ms is None:
+                    raise ValueError("Playback speed requires a timed media clip")
+                source_out = clip.source_in_ms + round(_ms(tl, clip.duration_ticks) * rate)
+                if source_out > asset.duration_ms:
+                    raise ValueError("The source is too short for this speed at the current cut duration")
+                by_id[cid] = clip.model_copy(update={"playback_rate": rate, "source_out_ms": source_out})
+            tl = tl.model_copy(update={"clips": [by_id[c.clip_id] for c in tl.clips]})
         elif op.op == "trim_clip":
             for cid in op.clip_ids:
                 clip = {c.clip_id: c for c in tl.clips}[cid]

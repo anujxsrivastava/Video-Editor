@@ -43,6 +43,7 @@ applied change can be undone.
 | Clips | `remove clip 3`, `why clip 4?`, `replace clip 2 with a close-up` |
 | Footage questions | `which clips have faces?`, `which clips are shaky?` |
 | Pace | `faster`, `calmer` (makes a new auto-edit) |
+| Playback speed | `slow motion on clip 2`, `clip 3 in 2x` |
 | Transitions | `add zoom transitions`, `glitch transitions on every cut`, `no transitions`, `add fades` |
 | Look | `cinematic look`, `vintage look`, `black and white`, `make clip 2 brighter` |
 | Effects | `add film grain`, `add a vignette to clip 3`, `add a light leak to clip 2`, `flash on the beat drops`, `stabilize the shaky clips` |
@@ -64,6 +65,9 @@ The editor sits next to the chat. Both work on the same timeline.
 - **Inspector** (right side), for the selected clip:
   - transition into the clip and its length;
   - effects (add, remove, change their numbers);
+  - playback speed from 0.5x to 2x for timed media. Speed changes keep the clip's position and
+    duration and adjust the source range, so beat-aligned cuts stay in place. If the source is
+    too short for a faster rate, trim the clip first. Audio preserves pitch;
   - audio gain, pan and fades;
   - for a title: its text, **Animation** (simple fade, pop, slide up, typewriter, words pop in,
     neon glow, lower third), **Colour** and vertical position.

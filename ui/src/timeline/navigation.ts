@@ -38,7 +38,7 @@ export function playbackSource(tl: Timeline, trackId: string, tick: number):
   return {
     clip_id: clip.clip_id,
     asset_id: clip.asset_id,
-    source_ms: (clip.source_in_ms ?? 0) + elapsed,
+    source_ms: (clip.source_in_ms ?? 0) + elapsed * (clip.playback_rate ?? 1),
     clip_end_tick: Math.min(tl.duration_ticks, clip.start_tick + clip.duration_ticks),
   };
 }

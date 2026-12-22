@@ -47,6 +47,11 @@ describe('formatTimecode', () => {
 });
 
 describe('playbackSource', () => {
+  it('maps playback time to source time at the chosen rate', () => {
+    const timeline = tl();
+    timeline.clips[0].playback_rate = 0.5;
+    expect(playbackSource(timeline, 'video', 1000)?.source_ms).toBe(1500);
+  });
   it('finds the video clip and source time under the playhead', () => {
     expect(playbackSource(tl(), 'video', 500)).toEqual({ clip_id: 'a', asset_id: 'v1', source_ms: 1500, clip_end_tick: 2000 });
     expect(playbackSource(tl(), 'video', 3000)).toEqual({ clip_id: 'b', asset_id: 'v1', source_ms: 5000, clip_end_tick: 5000 });

@@ -53,10 +53,10 @@ def render_audio_track(
     for index, segment in enumerate(segments):
         left_frames = join_frames[index - 1] // 2 if index > 0 else 0
         right_frames = join_frames[index] // 2 if index < len(joins) else 0
-        start_ms = segment.src_in_ms - left_frames * 1000 / fps
+        start_ms = segment.src_in_ms - left_frames * 1000 / fps * segment.playback_rate
         clip_frames = left_frames + base_frames[index] + right_frames
         cmd.extend([
-            "-ss", _seconds(start_ms / 1000), "-t", _seconds(clip_frames / fps),
+            "-ss", _seconds(start_ms / 1000), "-t", _seconds(clip_frames / fps * segment.playback_rate),
             "-i", str(segment.path),
         ])
         # Silent audio will be generated in filter graph later
@@ -72,6 +72,7 @@ def render_audio_track(
         clip_frames = left_frames + base_frames[i] + right_frames
         label = f"a{i}"
         filters = [
+            *([f"atempo={_seconds(segment.playback_rate)}", "apad"] if segment.playback_rate != 1.0 and input_has_audio[i] else []),
             f"atrim=start=0:duration={_seconds(clip_frames / fps)}",
             "asetpts=PTS-STARTPTS", f"aresample={sample_rate}",
             "aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo",

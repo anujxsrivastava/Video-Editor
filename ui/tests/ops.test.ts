@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addClip, addTextClip, deleteClip, moveClip, OpError, snapToFrame, splitAt, trimEnd, trimStart,
+  addClip, addTextClip, deleteClip, moveClip, OpError, setPlaybackRate, snapToFrame, splitAt, trimEnd, trimStart,
 } from '../src/timeline/ops';
 
 // Minimal timeline shape used by the pure timeline operations.
@@ -86,6 +86,24 @@ describe('trimming', () => {
   it('never makes a clip shorter than one frame', () => {
     const t = addClip(tl(), video, 'video', 0, 'c1');
     expect(trimEnd(t, 'c1', 0).clips[0].duration_ticks).toBe(33);
+  });
+});
+
+describe('playback speed', () => {
+  it('keeps cut timing and adjusts trims and splits in source time', () => {
+    const original = trimEnd(addClip(tl(), video, 'video', 0, 'c1'), 'c1', 2000);
+    const fast = setPlaybackRate(original, 'c1', 2);
+    expect(fast.clips[0]).toMatchObject({ duration_ticks: 2000, source_out_ms: 4000, playback_rate: 2 });
+    expect(original.clips[0].source_out_ms).toBe(2000);
+    const [left, right] = splitAt(fast, 'c1', 1000, 'c2').clips;
+    expect(left.source_out_ms).toBe(2000);
+    expect(right.source_in_ms).toBe(2000);
+    expect(trimStart(fast, 'c1', 1000).clips[0].source_in_ms).toBe(2000);
+    expect(trimEnd(fast, 'c1', 1000).clips[0].source_out_ms).toBe(2000);
+  });
+  it('refuses rates that exceed the source', () => {
+    const full = addClip(tl(), video, 'video', 0, 'c1');
+    expect(() => setPlaybackRate(full, 'c1', 2)).toThrow(OpError);
   });
 });
 

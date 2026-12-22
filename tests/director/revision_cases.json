@@ -1306,21 +1306,21 @@
   },
   {
    "text": "slow motion on clip 2",
-   "intent": "unsupported",
-   "operations": [],
-   "questions": 1
+   "intent": "speed",
+   "operations": [{"op": "set_speed", "clips": [2], "amount": 0.5}],
+   "questions": 0
   },
   {
    "text": "speed up the last clip",
-   "intent": "unsupported",
-   "operations": [],
-   "questions": 1
+   "intent": "speed",
+   "operations": [{"op": "set_speed", "clips": [7], "amount": 2.0}],
+   "questions": 0
   },
   {
    "text": "clip 3 in 2x",
-   "intent": "unsupported",
-   "operations": [],
-   "questions": 1
+   "intent": "speed",
+   "operations": [{"op": "set_speed", "clips": [3], "amount": 2.0}],
+   "questions": 0
   },
   {
    "text": "why clip 3?",

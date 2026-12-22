@@ -121,12 +121,25 @@ def test_non_integer_frame_rate_is_rejected(tmp_path):
     with pytest.raises(EditorRenderError, match="frame rate"):
         build_editor_render_plan(tl, lib)
 
-def test_speed_change_is_rejected(tmp_path):
+def test_implicit_speed_change_is_rejected(tmp_path):
     lib, (a,) = _lib(tmp_path, FIX/"tone_a.mp4")
     clip = EditorClip(clip_id="a", asset_id=a.asset_id, track_id="video", start_tick=0,
                       duration_ticks=2000, source_in_ms=0, source_out_ms=1000)
     with pytest.raises(EditorRenderError, match="speed"):
         build_editor_render_plan(_tl([a], [clip], 2000), lib)
+
+
+@pytest.mark.parametrize("rate", [0.5, 2.0])
+def test_explicit_speed_change_preserves_output_duration_and_pitch(tmp_path, rate):
+    lib, (a,) = _lib(tmp_path, FIX/"tone_a.mp4")
+    clip = EditorClip(clip_id="a", asset_id=a.asset_id, track_id="video", start_tick=0,
+                      duration_ticks=2000, source_in_ms=0, source_out_ms=int(2000 * rate),
+                      playback_rate=rate)
+    res = render_editor_timeline(_tl([a], [clip], 2000), lib, tmp_path/"o.mp4")
+    assert len(_frames(res.out_path)) == 60
+    assert res.report.ok, res.report.problems
+    audio = _audio(res.out_path)[0]
+    assert _mag(audio, SR, 440) > 10 * _mag(audio, SR, 440 * rate)
 
 def test_progress_is_monotonic_and_ends_at_one(tmp_path):
     lib, tl = _two(tmp_path, TransitionRef(transition_id="fade", duration_ticks=500))

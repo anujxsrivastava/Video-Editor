@@ -7,6 +7,8 @@ This is the implementation backlog for the project described by the pasted produ
 
 **Update (2026-10-10):** documentation audit complete (`docs/PROJECT_AUDIT.md`). The project is now bound by `docs/OFFLINE_POLICY.md`: no external AI API or cloud service, ever. Specifications added for the renderer (`docs/RENDER_SPEC.md`) and the offline Director (`docs/LOCAL_DIRECTOR.md`). Estimated completion: MVP v0 engineering ~95%, MVP v0 evaluation 0%, first usable offline editor ~20%.
 
+**Update (2026-12-22):** The October status is historical. The repository now has the mixed-media FFmpeg compiler/renderer, project asset library, previews and export jobs, React timeline editor, revision history and offline Local Director. See `docs/USER_GUIDE.md` and the renderer/UI/Director tests for current capabilities. P0 runtime socket checking and bundled face model verification were exercised in 59 passing tests. P1 remains incomplete: the workspace has eight source videos and seven stills in `project/footage`, and four real music files in `experiments/beat_flash/fixtures/real`. The official protocol requires five varied sets of 8–15 eligible videos each, three tracks with confirmed usage rights and five independent raters. No official result has been produced. P5 website capture requires an explicit product/policy decision because external navigation conflicts with the offline policy. P7 further model/GPU expansion is conditional on evidence. P2–P4 capabilities exist, with remaining acceptance checks and feature gaps tracked below.
+
 ## 1. Product target and scope
 
 The repository currently contains a **Python command-line proof of concept** for cutting video clips to music. It is not yet a user-facing editor. The pasted document describes a much larger local-first product: import real screenshots/recordings, make an editable video plan, preview and revise it, and export a finished MP4.
@@ -76,8 +78,8 @@ Do these before treating an evaluation report as evidence.
 
 - [x] Write the binding offline policy (`docs/OFFLINE_POLICY.md`).
 - [x] Add a static checker for forbidden AI/cloud SDKs, dependencies, and remote URLs (`tools/check_offline.py`, `tests/test_offline_policy.py`). Run it against the real repository and fix any findings.
-- [ ] Add a runtime socket guard fixture around the end-to-end pipeline test (refuse non-loopback connects).
-- [ ] Add `models/registry.json` (id, file, sha256, licence, size) and verify before any model load (needed before YuNet faces).
+- [x] Add a runtime socket guard fixture around the end-to-end pipeline test (refuse non-loopback connects).
+- [x] Add `models/registry.json` (id, file, sha256, licence, size) and verify before model load. The OpenCV frontal/profile Haar cascades used by the Director are checked before loading.
 
 ### 3.3 Reconcile project documentation before expanding scope
 
@@ -247,5 +249,25 @@ The project is ready for **commercial or hosted release** only after the applica
 
 
 
+
+
+Jo poora hai aur chal raha hai:
+
+Director chat (offline, bina kisi bahar ki AI ke): brief se edit, changes, aur footage ke sawal (faces, close-ups, shaky, dark).
+Beat pe cuts, 26 transitions, 29 effects, looks, animated titles, sound effects, aur style apne aap lagna.
+Manual editor: timeline, Inspector, undo/redo, keyboard shortcuts.
+4 export formats, har export ki apne aap jaanch, aur docs/USER_GUIDE.md.
+
+Jo abhi nahi hai (complete editor ke liye):
+
+Speed changes (slow-mo, 2x): constant playback speed 0.5x–2x added to renderer, Inspector and Director; the current timeline duration stays fixed.
+Auto subtitles / captions (bolne wale ki awaaz se text): bilkul nahi hai. Offline ho sakta hai (whisper.cpp jaisa local model), lekin bada kaam hai.
+Picture-in-picture / logo / sticker overlay: overlay track pe abhi sirf text titles render hote hain.
+Manual keyframe animation (clip ko khud move/zoom karna): schema me jagah hai, renderer use nahi karta. Abhi sirf ready-made zoom/pan effects hain.
+Ek edit me ek hi song. Voiceover record karne ka option bhi nahi hai.
+Installer (.exe): packaging/ me script hai, lekin maine is session me usse build ya test nahi kiya.
+Quality ka asli test: todo.md ka “P1 evaluation” (asli logon se edits rate karwana) abhi tak nahi hua. Bina iske ye kehna mushkil hai ki edits kitne achhe lagte hain.
+
+Mera suggestion: agla kaam inme se jo aapke liye sabse zaroori ho, wahi pakdo. Reels ke liye mere hisaab se pehle auto captions aur speed (slow-mo) sabse zyada farak dalenge. Bataiye kaunsa shuru karun.
 
 

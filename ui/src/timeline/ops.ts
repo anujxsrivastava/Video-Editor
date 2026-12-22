@@ -5,6 +5,7 @@ export type TimelineAsset = {
 export type TimelineClip = {
   clip_id: string; asset_id: string; track_id: string; start_tick: number;
   duration_ticks: number; source_in_ms: number | null; source_out_ms: number | null;
+  playback_rate?: number;
   transition?: { transition_id: string; duration_ticks: number; [key: string]: unknown } | null;
   effects?: Array<{ effect_id: string; parameters: Record<string, unknown> }>;
   audio?: { gain_db: number; pan: number; muted: boolean; fade_in_ms: number; fade_out_ms: number };
@@ -26,6 +27,20 @@ const clone = <T,>(value: T): T => structuredClone(value);
 const frameTicks = (tl: Timeline) => tl.time_base.ticks_per_second * tl.settings.fps_den / tl.settings.fps_num;
 const ticksToMs = (tl: Timeline, ticks: number) => ticks * 1000 / tl.time_base.ticks_per_second;
 const msToTicks = (tl: Timeline, ms: number) => ms * tl.time_base.ticks_per_second / 1000;
+
+export function setPlaybackRate(tl: Timeline, clipId: string, rate: number): Timeline {
+  const clip = clone(clipFor(tl, clipId));
+  const asset = assetFor(tl, clip);
+  if (clip.source_in_ms === null || clip.source_out_ms === null || asset.duration_ms == null) {
+    throw new OpError('Playback speed requires a timed media clip');
+  }
+  if (!Number.isFinite(rate) || rate < 0.5 || rate > 2) throw new OpError('Speed must be between 0.5x and 2x');
+  const out = clip.source_in_ms + Math.round(ticksToMs(tl, clip.duration_ticks) * rate);
+  if (out > asset.duration_ms) throw new OpError('Trim the clip or choose a slower speed: the source is too short');
+  clip.source_out_ms = out;
+  clip.playback_rate = rate;
+  return withClip(tl, clip);
+}
 
 export function snapToFrame(tl: Timeline, tick: number): number {
   const frame = frameTicks(tl);
@@ -88,14 +103,14 @@ export function trimStart(tl: Timeline, clipId: string, newStartTick: number): T
   const clip = clone(clipFor(tl, clipId));
   const oldEnd = clip.start_tick + clip.duration_ticks;
   const earliest = clip.source_in_ms === null ? 0
-    : Math.max(0, clip.start_tick - msToTicks(tl, clip.source_in_ms));
+    : Math.max(0, clip.start_tick - msToTicks(tl, clip.source_in_ms / (clip.playback_rate ?? 1)));
   const frame = frameTicks(tl);
   const minStart = snapToFrame(tl, Math.ceil((earliest - 1e-9) / frame) * frame);
   const start = Math.min(Math.max(minStart, snapToFrame(tl, newStartTick)), oldEnd - frame);
   const delta = start - clip.start_tick;
   clip.start_tick = start;
   clip.duration_ticks = oldEnd - start;
-  if (clip.source_in_ms !== null) clip.source_in_ms = Math.round(clip.source_in_ms + ticksToMs(tl, delta));
+  if (clip.source_in_ms !== null) clip.source_in_ms = Math.round(clip.source_in_ms + ticksToMs(tl, delta) * (clip.playback_rate ?? 1));
   assertNoOverlap(tl.clips, clip, clipId);
   return withClip(tl, clip);
 }
@@ -107,9 +122,10 @@ export function trimEnd(tl: Timeline, clipId: string, newEndTick: number): Timel
   let duration = Math.max(minDuration, snapToFrame(tl, newEndTick) - clip.start_tick);
   if (clip.source_in_ms !== null && asset.duration_ms != null) {
     const sourceAvailable = asset.duration_ms - clip.source_in_ms;
-    duration = Math.min(duration, Math.max(minDuration, snapToFrame(tl, msToTicks(tl, sourceAvailable))));
-    clip.source_out_ms = Math.round(Math.min(asset.duration_ms, clip.source_in_ms + ticksToMs(tl, duration)));
-    duration = snapToFrame(tl, msToTicks(tl, clip.source_out_ms - clip.source_in_ms));
+    const rate = clip.playback_rate ?? 1;
+    duration = Math.min(duration, Math.max(minDuration, snapToFrame(tl, msToTicks(tl, sourceAvailable / rate))));
+    clip.source_out_ms = Math.round(Math.min(asset.duration_ms, clip.source_in_ms + ticksToMs(tl, duration) * rate));
+    duration = snapToFrame(tl, msToTicks(tl, (clip.source_out_ms - clip.source_in_ms) / rate));
   }
   clip.duration_ticks = duration;
   assertNoOverlap(tl.clips, clip, clipId);
@@ -130,7 +146,7 @@ export function splitAt(tl: Timeline, clipId: string, tick: number, newClipId: s
   right.duration_ticks = end - split;
   right.transition = null;
   if (original.source_in_ms !== null) {
-    const splitMs = Math.round(ticksToMs(tl, leftDuration));
+    const splitMs = Math.round(ticksToMs(tl, leftDuration) * (original.playback_rate ?? 1));
     original.source_out_ms = (original.source_in_ms ?? 0) + splitMs;
     right.source_in_ms = original.source_out_ms;
   }

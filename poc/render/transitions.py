@@ -37,6 +37,7 @@ class Segment:
     src_in_ms: int
     src_out_ms: int
     vfilter: str = ""
+    playback_rate: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -76,7 +77,9 @@ def _validate(segments, joins, width: int, height: int, fps: int):
         if segment.src_out_ms > normalized.duration_ms:
             raise ValueError(f"source range exceeds clip {segment_path}")
         media.append((asset, normalized))
-        base_frames.append(round((segment.src_out_ms - segment.src_in_ms) * fps / 1000))
+        if not 0.5 <= segment.playback_rate <= 2.0:
+            raise ValueError("playback rate must be between 0.5 and 2.0")
+        base_frames.append(round((segment.src_out_ms - segment.src_in_ms) * fps / (1000 * segment.playback_rate)))
 
     join_frames = []
     for index, join in enumerate(joins):
@@ -92,8 +95,8 @@ def _validate(segments, joins, width: int, height: int, fps: int):
         if join.duration_ms == 0:
             raise ValueError(f"{join.kind} duration must be positive")
         shorter_ms = min(
-            segments[index].src_out_ms - segments[index].src_in_ms,
-            segments[index + 1].src_out_ms - segments[index + 1].src_in_ms,
+            (segments[index].src_out_ms - segments[index].src_in_ms) / segments[index].playback_rate,
+            (segments[index + 1].src_out_ms - segments[index + 1].src_in_ms) / segments[index + 1].playback_rate,
         )
         if join.duration_ms > shorter_ms / 2:
             raise ValueError("transition duration exceeds half the shorter adjacent clip")
@@ -106,9 +109,9 @@ def _validate(segments, joins, width: int, height: int, fps: int):
     for index, segment in enumerate(segments):
         left_h = (join_frames[index - 1] // 2) if index > 0 else 0
         right_h = (join_frames[index] // 2) if index < len(joins) else 0
-        if left_h and segment.src_in_ms - left_h * 1000 / fps < 0:
+        if left_h and segment.src_in_ms - left_h * 1000 / fps * segment.playback_rate < 0:
             raise ValueError(f"clip {segment.path} lacks the left transition handle")
-        if right_h and segment.src_out_ms + right_h * 1000 / fps > media[index][1].duration_ms:
+        if right_h and segment.src_out_ms + right_h * 1000 / fps * segment.playback_rate > media[index][1].duration_ms:
             raise ValueError(f"clip {segment.path} lacks the right transition handle")
     return media, base_frames, join_frames
 
@@ -131,21 +134,22 @@ def build_sequence_graph(segments, joins, *, width: int, height: int, fps: int,
         left_h = join_frames[index - 1] // 2 if index > 0 else 0
         right_h = join_frames[index] // 2 if index < len(joins) else 0
         clip_frames = left_h + base_frames[index] + right_h
-        source_start_ms = segment.src_in_ms - left_h * 1000 / fps
+        rate = segment.playback_rate
+        source_start_ms = segment.src_in_ms - left_h * 1000 / fps * rate
         # Phone videos have variable frame rates and can skip frames for half a second or more,
         # and FFmpeg 7.1's fps filter drops the last frame when its input ends right at the cut.
         # So timestamps are shifted to put the cut at exactly 0, fps puts frames on the output
         # grid from up to 1 s BEFORE the cut to well after it (a gap shows the last real frame),
         # and then frames 0 .. N-1 are taken by count. Nothing after fps touches timestamps, so
         # the frame rate xfade needs is kept.
-        lead = _preroll_frames(source_start_ms, fps) if input_seeking else round(source_start_ms * fps / 1000)
+        lead = _preroll_frames(source_start_ms / rate, fps) if input_seeking else round(source_start_ms * fps / (1000 * rate))
         norm = build_normalize_filter(normalized)
         fit = build_fit_filter(
             normalized.width, normalized.height, width, height, "cover", (0.5, 0.5)
         )
         fit = fit.replace("[0:v]", f"[norm{index}]", 1).replace("[outv]", f"[fit{index}]")
         graph.append(
-            f"[{index}:v]setpts=PTS-{_seconds(lead / fps)}/TB,fps={fps}:start_time={_seconds(-lead / fps)},"
+            f"[{index}:v]setpts=PTS/{_seconds(rate)}-{_seconds(lead / fps)}/TB,fps={fps}:start_time={_seconds(-lead / fps)},"
             f"trim=start_frame={lead}:end_frame={lead + clip_frames},{norm}[norm{index}];{fit};"
             f"[fit{index}]{segment.vfilter + ',' if segment.vfilter else ''}format=yuv420p,"
             f"setsar=1,settb=1/{fps},tpad=stop_mode=clone:stop_duration=1,"
@@ -223,10 +227,11 @@ def render_sequence_to_file(
     for index, segment in enumerate(segments):
         left_h = join_frames[index - 1] // 2 if index > 0 else 0
         right_h = join_frames[index] // 2 if index < len(joins) else 0
-        start_ms = segment.src_in_ms - left_h * 1000 / fps
+        rate = segment.playback_rate
+        start_ms = segment.src_in_ms - left_h * 1000 / fps * rate
         if input_seeking:
-            end_ms = segment.src_out_ms + right_h * 1000 / fps
-            early_ms = _preroll_frames(start_ms, fps) * 1000 / fps
+            end_ms = segment.src_out_ms + right_h * 1000 / fps * rate
+            early_ms = _preroll_frames(start_ms / rate, fps) * 1000 / fps * rate
             # read from a little earlier and a little longer (see build_sequence_graph)
             cmd.extend(["-ss", _seconds(max(0.0, start_ms - early_ms) / 1000),
                         "-t", _seconds((end_ms - start_ms + early_ms) / 1000 + PREROLL_S)])

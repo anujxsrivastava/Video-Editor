@@ -70,6 +70,7 @@ export function PreviewPlayer({ timeline, projectId, playhead, playing, seekSeri
     const volume = clipVolume(timeline, source.clip_id);
     current.volume = volume;
     current.muted = !playing || volume === 0;
+    current.playbackRate = timeline.clips.find(clip => clip.clip_id === source.clip_id)?.playback_rate ?? 1;
     const expected = source.source_ms / 1000;
     const now = performance.now();
     if (current.readyState >= 1 && !current.seeking && (!playing || now >= (resyncAfter.current.get(current) ?? 0))
@@ -82,7 +83,7 @@ export function PreviewPlayer({ timeline, projectId, playhead, playing, seekSeri
         const took = (performance.now() - t0) / 1000;
         seekLatency.current = 0.5 * seekLatency.current + 0.5 * took;
       }, { once: true });
-      current.currentTime = expected + lead;
+      current.currentTime = expected + lead * current.playbackRate;
       if (playing) resyncAfter.current.set(current, now + RESYNC_COOLDOWN_MS);
     }
     if (playing && current.paused) void current.play().catch(() => undefined);

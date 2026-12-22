@@ -257,6 +257,7 @@ function App() {
       const source = playbackSource(timeline, 'music', tick);
       if (audio && source) {
         audio.volume = clipVolume(timeline, source.clip_id);
+        audio.playbackRate = timeline.clips.find(clip => clip.clip_id === source.clip_id)?.playback_rate ?? 1;
         const expected = source.source_ms / 1000;
         if (Math.abs(audio.currentTime - expected) > 0.1) audio.currentTime = expected;
         if (audio.paused) void audio.play().catch(() => undefined);
