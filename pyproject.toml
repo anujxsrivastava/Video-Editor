@@ -6,14 +6,14 @@ build-backend = "setuptools.build_meta"
 name = "poc"
 version = "0.1.0"
 description = "MVP v0 proof of concept: deterministic, beat-synced automatic video editing."
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 dependencies = [
     "numpy>=1.26",
     "opencv-python-headless>=4.9,<5",   # 5.x moved the face cascades out (poc/perceive/shots.py)
-    "librosa>=0.10",
+    "librosa==1.0.0",  # match the validated Beat Flash tracker; 0.11 emits extra boundary beats
     "soundfile>=0.12",
     "pydantic>=2.6",
-    "imageio-ffmpeg>=0.6,<0.7",  # FFmpeg 7.1 generation used for calibrated media timing
+    "imageio-ffmpeg>=0.6,<0.7",  # tested bundled FFmpeg generation (platform-specific binary)
     "av>=14.0",
     "Pillow>=10.0",
     "fastapi==0.115.12",

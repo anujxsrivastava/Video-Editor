@@ -576,6 +576,9 @@ def analyze_music(
         "low_energy_rel_db": low_energy_rel_db,
         "silence_db": silence_db,
         "ffmpeg_exe": ffmpeg_exe,
+        # Different tracker versions can return different beat counts; do not
+        # reuse an analysis cache from an older librosa release.
+        "librosa_version": librosa.__version__,
     }
     return load_or_compute(
         path,

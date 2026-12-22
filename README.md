@@ -78,7 +78,7 @@ Using the editor (Director chat, manual editing, export): see [docs/USER_GUIDE.m
 
 ### Requirements
 
-- Python 3.11+
+- Python 3.12+ (required by the calibrated librosa 1.0.0 beat tracker)
 - Node.js and npm
 - FFmpeg is bundled via `imageio-ffmpeg`, so it does not need to be on your PATH
 
@@ -87,7 +87,7 @@ Using the editor (Director chat, manual editing, export): see [docs/USER_GUIDE.m
 From the repository root:
 
 ```bash
-py -3.11 -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
