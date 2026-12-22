@@ -49,8 +49,8 @@ imported or called by the product.
 | Check | Where | Fails when |
 |---|---|---|
 | Static import and dependency scan | `tools/check_offline.py`, run by `tests/test_offline_policy.py` | A forbidden SDK is imported or declared in `pyproject.toml` / requirements, or code contains a hard-coded non-loopback `http(s)://` URL outside docs and tests |
-| Runtime socket guard | Planned: pytest fixture that patches `socket.socket.connect` to refuse non-loopback addresses during the end-to-end pipeline test | Anything tries to open an outbound connection while rendering |
-| Model registry check | Planned: `models/registry.json` (id, file, sha256, licence, size) verified before load | A model file is missing, changed, or has no recorded licence |
+| Runtime socket guard | `tests/conftest.py`, applied to end-to-end pipeline tests | A Python socket tries to connect to a non-loopback address during those tests |
+| Model registry check | `models/registry.json` and `poc/models.py`, used before loading the bundled OpenCV face cascades | A model is unregistered, missing, changed, or has invalid metadata |
 | Release check | P8 checklist | A dependency added a telemetry or auto-update call |
 
 Allowlist exceptions (for example a licence URL in a docstring) go in the

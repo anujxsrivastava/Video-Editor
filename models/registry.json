@@ -1,10 +1,18 @@
 [
   {
-    "id": "yunet_face_detector",
-    "file": "face_detection_yunet_2023mar.onnx",
-    "sha256": "PLACEHOLDER_FOR_SHA256_HASH",
-    "licence": "Apache-2.0",
-    "size_bytes": 1048576,
-    "description": "OpenCV YuNet face detection model"
+    "id": "haar_frontal_face",
+    "file": "haarcascade_frontalface_default.xml",
+    "sha256": "0f7d4527844eb514d4a4948e822da90fbb16a34a0bbbbc6adc6498747a5aafb0",
+    "licence": "BSD-3-Clause",
+    "size_bytes": 930127,
+    "description": "Frontal face cascade distributed with OpenCV 4.x"
+  },
+  {
+    "id": "haar_profile_face",
+    "file": "haarcascade_profileface.xml",
+    "sha256": "b39a4a3be45539db146a7fc1d3e761a292c196eb88421185e6a615b3055e612d",
+    "licence": "BSD-3-Clause",
+    "size_bytes": 828514,
+    "description": "Profile face cascade distributed with OpenCV 4.x"
   }
 ]

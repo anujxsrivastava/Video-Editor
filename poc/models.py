@@ -7,7 +7,7 @@ checks:
   * the file exists at the listed path,
   * the file's SHA-256 matches the registry,
   * the file size matches (optional fast reject),
-  * the licence is acceptable (currently we just record it; product may enforce).
+  * a nonempty licence is recorded.
 
 If any check fails, ModelRegistryError is raised.
 
@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -65,18 +65,28 @@ def load_model_registry(registry_path: Path | str) -> List[ModelRegistryEntry]:
         if not isinstance(obj, dict):
             raise ModelRegistryError(f"Registry entry {i} must be a JSON object")
         try:
+            if not all(isinstance(obj[key], str) for key in ("id", "file", "sha256", "licence")):
+                raise ValueError("id, file, sha256 and licence must be strings")
+            if type(obj["size_bytes"]) is not int:
+                raise ValueError("size_bytes must be an integer")
             entry = ModelRegistryEntry(
-                id=str(obj["id"]),
-                file=str(obj["file"]),
-                sha256=str(obj["sha256"]).lower(),
-                licence=str(obj["licence"]),
-                size_bytes=int(obj["size_bytes"]),
+                id=obj["id"],
+                file=obj["file"],
+                sha256=obj["sha256"].lower(),
+                licence=obj["licence"],
+                size_bytes=obj["size_bytes"],
                 description=obj.get("description"),
             )
         except (KeyError, ValueError, TypeError) as e:
             raise ModelRegistryError(
                 f"Invalid or missing field in registry entry {i}: {e}"
             ) from e
+        if not entry.id.strip() or not entry.file.strip() or not entry.licence.strip():
+            raise ModelRegistryError(f"Empty required field in registry entry {i}")
+        if not re.fullmatch(r"[0-9a-f]{64}", entry.sha256) or entry.size_bytes <= 0:
+            raise ModelRegistryError(f"Invalid hash or size in registry entry {i}")
+        if any(previous.id == entry.id for previous in entries):
+            raise ModelRegistryError(f"Duplicate model ID: {entry.id!r}")
         entries.append(entry)
     return entries
 

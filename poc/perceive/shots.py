@@ -29,13 +29,15 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
 from poc.perceive.cache import load_or_compute
+from poc.models import ModelRegistryError, get_model_path
+from poc.resources import resource_root
 
 __all__ = [
     "ANALYZER_VERSION", "ShotSample", "ShotMap", "ShotTags", "analyze_shots", "describe",
     "find_segments", "faces_available", "TAG_LABELS", "TAG_SINGULAR",
 ]
 
-ANALYZER_VERSION = "poc-shots-v2"
+ANALYZER_VERSION = "poc-shots-v3"
 SAMPLE_RATE_HZ = 4.0
 FACE_EVERY = 4                 # faces on every 4th sample: 1 Hz
 ANALYSIS_WIDTH = 360
@@ -147,16 +149,23 @@ def _cascade_dir() -> Path | None:
 
 def faces_available() -> bool:
     """OpenCV 4.x ships the Haar cascades; OpenCV 5 moved them out of the main package."""
-    return hasattr(cv2, "CascadeClassifier") and _cascade_dir() is not None
+    return hasattr(cv2, "CascadeClassifier") and bool(_cascades())
 
 
 def _cascades() -> list:
     cascades = getattr(_LOCAL, "cascades", None)
     if cascades is None:
         folder = _cascade_dir()
-        names = ("haarcascade_frontalface_default.xml", "haarcascade_profileface.xml")
-        loaded = [cv2.CascadeClassifier(str(folder / name)) for name in names] if folder else []
-        cascades = _LOCAL.cascades = [c for c in loaded if not c.empty()]
+        loaded = []
+        if folder is not None:
+            registry = resource_root() / "models" / "registry.json"
+            try:
+                paths = [get_model_path(model_id, registry, folder)
+                         for model_id in ("haar_frontal_face", "haar_profile_face")]
+                loaded = [cv2.CascadeClassifier(str(path)) for path in paths]
+            except (ModelRegistryError, OSError, cv2.error):
+                loaded = []
+        cascades = _LOCAL.cascades = loaded if all(not c.empty() for c in loaded) else []
     return cascades
 
 

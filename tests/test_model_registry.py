@@ -167,3 +167,13 @@ def test_is_model_registered(tmp_path: Path):
     registry.write_text(json.dumps([{"id": "yes", "file": "f.onnx", "sha256": "a"*64, "licence": "MIT", "size_bytes": 1}]))
     assert is_model_registered("yes", registry) is True
     assert is_model_registered("no", registry) is False
+
+
+@pytest.mark.parametrize("patch", [{"licence": ""}, {"sha256": "placeholder"}, {"size_bytes": 0}])
+def test_registry_rejects_invalid_metadata(tmp_path: Path, patch):
+    registry = tmp_path / "registry.json"
+    entry = {"id": "model", "file": "model.xml", "sha256": "a" * 64,
+             "licence": "BSD-3-Clause", "size_bytes": 1}
+    registry.write_text(json.dumps([{**entry, **patch}]))
+    with pytest.raises(ModelRegistryError):
+        load_model_registry(registry)
