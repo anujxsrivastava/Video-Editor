@@ -13,7 +13,8 @@ const EXPORT_SIZES: Record<string, { name: string; width: number; height: number
   square_1x1: { name: 'square_1x1', width: 1080, height: 1080 },
 };
 import { TimelineEditor } from './timeline/TimelineEditor';
-import { addTextClip, deleteClip, splitAt, Timeline, TimelineClip } from './timeline/ops';
+import { addClip, addTextClip, deleteClip, splitAt, Timeline, TimelineClip } from './timeline/ops';
+import { VoiceRecorder } from './timeline/VoiceRecorder';
 import { AutoEditDialog, AutoEditRequest } from './timeline/AutoEditDialog';
 import { BriefResponse } from './timeline/brief';
 import { clipNumbers, RevisionResponse } from './timeline/revise';
@@ -66,6 +67,7 @@ function App() {
   const historyRef = useRef<History<Timeline> | null>(null);
   const coalesceRef = useRef<{ key: string; timer: number } | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const voiceAudioRef = useRef<HTMLAudioElement>(null);
   const playbackClock = useRef<{ wall: number; tick: number }>({ wall: 0, tick: 0 });
   const zoomActions = useRef<{ zoomIn: () => void; zoomOut: () => void; zoomFit: () => void } | null>(null);
 
@@ -246,6 +248,9 @@ function App() {
   // load the song before its clip starts (music often begins a few frames in), not at its first frame
   const musicAssetId = musicSource?.asset_id ?? (timeline ? upcomingAsset(timeline, 'music', playhead) : null);
   const playbackAudioUrl = project && musicAssetId ? assetAudioUrl(project.project_id, musicAssetId) : '';
+  const voiceSource = timeline ? playbackSource(timeline, 'voice', playhead) : null;
+  const voiceAssetId = voiceSource?.asset_id ?? (timeline ? upcomingAsset(timeline, 'voice', playhead) : null);
+  const playbackVoiceUrl = project && voiceAssetId ? assetAudioUrl(project.project_id, voiceAssetId) : '';
 
   useEffect(() => {
     if (!playing || !timeline) return;
@@ -255,15 +260,16 @@ function App() {
       const tick = Math.min(timeline.duration_ticks,
         clock.tick + (now - clock.wall) * timeline.time_base.ticks_per_second / 1000);
       setPlayhead(tick);
-      const audio = audioRef.current;
-      const source = playbackSource(timeline, 'music', tick);
-      if (audio && source) {
-        audio.volume = clipVolume(timeline, source.clip_id);
-        audio.playbackRate = timeline.clips.find(clip => clip.clip_id === source.clip_id)?.playback_rate ?? 1;
-        const expected = source.source_ms / 1000;
-        if (Math.abs(audio.currentTime - expected) > 0.1) audio.currentTime = expected;
-        if (audio.paused) void audio.play().catch(() => undefined);
-      } else if (audio && !audio.paused) audio.pause();
+      for (const [track, audio] of [['music', audioRef.current], ['voice', voiceAudioRef.current]] as const) {
+        const source = playbackSource(timeline, track, tick);
+        if (audio && source) {
+          audio.volume = clipVolume(timeline, source.clip_id);
+          audio.playbackRate = timeline.clips.find(clip => clip.clip_id === source.clip_id)?.playback_rate ?? 1;
+          const expected = source.source_ms / 1000;
+          if (audio.readyState >= 1 && Math.abs(audio.currentTime - expected) > 0.1) audio.currentTime = expected;
+          if (audio.paused) void audio.play().catch(() => undefined);
+        } else if (audio && !audio.paused) audio.pause();
+      }
       if (tick >= timeline.duration_ticks) { setPlaying(false); return; }
       frame = requestAnimationFrame(advance);
     };
@@ -280,6 +286,13 @@ function App() {
       else audio.pause();
     } else audio.pause();
   }, [musicSource?.clip_id, playbackAudioUrl, seekSerial, playing]);
+  useEffect(() => {
+    const audio = voiceAudioRef.current;
+    if (!audio) return;
+    if (voiceSource && audio.readyState >= 1) audio.currentTime = Math.max(0, voiceSource.source_ms / 1000);
+    if (playing && voiceSource) void audio.play().catch(() => undefined);
+    else audio.pause();
+  }, [voiceSource?.clip_id, playbackVoiceUrl, seekSerial, playing]);
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -430,11 +443,23 @@ function App() {
             <button className="quiet" onClick={redoEdit} disabled={!history || !canRedo(history)} title="Redo (Ctrl+Shift+Z / Ctrl+Y)">Redo</button></div>
             {autoEditError && <span className="error-text" role="alert">{autoEditError}</span>}
           </div>
+          <VoiceRecorder key={project.project_id} projectId={project.project_id} playhead={playhead} onStart={() => setPlaying(false)}
+            onSaved={(asset, updatedAssets, startTick) => {
+              setAssets(updatedAssets);
+              try {
+                const current = historyRef.current?.present ?? timeline;
+                updateTimeline(addClip(current, asset, 'voice', startTick, `clip_${crypto.randomUUID().slice(0, 8)}`));
+                setTimelineError('');
+              } catch (e) {
+                setTimelineError(`Voiceover saved in the media bin. ${e instanceof Error ? e.message : String(e)}`);
+              }
+            }} />
           <TimelineEditor timeline={timeline} assets={assets} projectId={project.project_id} selectedId={selectedClipId} onSelect={setSelectedClipId} playhead={playhead} onPlayhead={seekTo} onChange={updateTimeline} issues={issues} error={timelineError} onError={setTimelineError} playing={playing} onTogglePlay={togglePlayback} timecode={formatTimecode(timeline, playhead)} onShortcuts={() => setShowShortcuts(true)} onRegisterZoomActions={registerZoomActions}/>
           <div className="editor-workbench">
             <section className="panel preview-panel"><div className="section-head"><div><h2>Preview</h2><span>{previewRender ? 'Quick preview render' : 'Rough preview — transitions, effects and titles show in Quick preview render'}</span></div><span className="panel-dot"/></div>
               {previewRender ? <video key={previewUrl} src={previewUrl} controls autoPlay/> : timeline.clips.some(clip => clip.track_id === 'video' || clip.track_id === 'overlay') ? <PreviewPlayer timeline={timeline} projectId={project.project_id} playhead={playhead} playing={playing} seekSerial={seekSerial}/> : previewUrl && selectedAsset?.kind !== 'image' ? <video key={previewUrl} src={previewUrl} controls/> : previewUrl ? <img className="still-preview" src={previewUrl} alt="Selected still"/> : <div className="preview-empty"><span>▶</span><p>Select a video to preview</p></div>}
               <audio ref={audioRef} src={playbackAudioUrl || undefined} preload="auto" />
+              <audio ref={voiceAudioRef} src={playbackVoiceUrl || undefined} preload="auto" />
               <button className="quiet preview-render" disabled={!readiness?.ok || checking || job?.status === 'running'} onClick={() => void startRender(true)}>Quick preview render</button>
             </section>
             <Inspector timeline={timeline} clip={selectedClip} catalogue={catalogue} onChange={updateTimeline} onCoalesceEnd={endCoalesce}/>

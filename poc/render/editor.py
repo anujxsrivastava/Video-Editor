@@ -546,6 +546,8 @@ class EditorRenderer:
             "aresample=48000,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[base]"
         ]
         labels = ["[base]"]
+        voice_labels: list[str] = []
+        music_labels: list[str] = []
         for index, placement in enumerate(external, start=1):
             duration = placement.duration_ms / 1000
             filters_for_placement = [
@@ -574,7 +576,16 @@ class EditorRenderer:
             label = f"place{index}"
             filters.append(f"[{index}:a]{','.join(filters_for_placement)}[{label}]")
             labels.append(f"[{label}]")
-        filters.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=first:normalize=0[outa]")
+            (voice_labels if placement.role == "voice" else music_labels).append(f"[{label}]")
+        if voice_labels and music_labels:
+            filters.extend([
+                f"{''.join(voice_labels)}amix=inputs={len(voice_labels)}:normalize=0,asplit=2[voice_mix][sidechain]",
+                f"{''.join(music_labels)}amix=inputs={len(music_labels)}:normalize=0[music_mix]",
+                "[music_mix][sidechain]sidechaincompress=threshold=0.0031623:ratio=20:attack=20:release=250[ducked]",
+                "[base][voice_mix][ducked]amix=inputs=3:duration=first:normalize=0[outa]",
+            ])
+        else:
+            filters.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=first:normalize=0[outa]")
         cmd.extend(["-filter_complex", ";".join(filters), "-map", "[outa]",
                     "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", "-bitexact",
                     "-map_metadata", "-1", str(out_wav)])

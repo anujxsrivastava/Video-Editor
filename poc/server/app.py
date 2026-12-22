@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import subprocess
+import tempfile
 import threading
 import uuid
 from contextlib import asynccontextmanager
@@ -17,6 +18,7 @@ from typing import Any
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from pydantic import ValidationError
 
 from poc.director import AssetRef, parse_brief, selected_video_ids
@@ -33,6 +35,7 @@ from poc.decide import CutterError, GridError, cut
 from poc.editor_bridge import legacy_to_editor
 from poc.ingest.normalize import normalize_asset
 from poc.ingest.proxy import make_audio_preview, make_proxy, make_still_preview, make_thumbnails
+from poc.ingest.recording import MAX_RECORDING_BYTES, RECORDING_FORMATS, normalize_recording
 from poc.perceive.footage import analyze_footage
 from poc.perceive.music import analyze_music
 from poc.project_assets import AssetImportError, ProjectAssetLibrary
@@ -63,7 +66,7 @@ def _project_root(data_dir: Path, project_id: str) -> Path:
 # for a newer server can tell the user to restart an old one (instead of failing with 404).
 CHAT_LIMIT = 300                 # messages kept per project
 CHAT_MAX_BYTES = 2 * 1024 * 1024
-API_LEVEL = 7   # 7: alpha-preserving image preview for visual overlays
+API_LEVEL = 8   # 8: local microphone recording
 
 
 def _library(root: Path) -> ProjectAssetLibrary:
@@ -352,6 +355,46 @@ def create_app(*, data_dir: Path, token: str, allowed_hosts: tuple[str, ...],
     def list_assets(pid: str):
         library = _library(_project_root(data_dir, pid))
         return {"assets": [_asset_info(item, app.state.asset_probe_cache, app.state.asset_probe_lock) for item in library.project.assets]}
+
+    @app.post("/api/projects/{pid}/recordings")
+    async def import_recording(pid: str, request: Request):
+        root = _project_root(data_dir, pid)
+        media_type = request.headers.get("content-type", "").split(";", 1)[0].lower().strip()
+        if media_type not in RECORDING_FORMATS:
+            raise HTTPException(415, "Unsupported microphone recording format")
+        recordings = root / "recordings"
+        recordings.mkdir(exist_ok=True)
+        output = recordings / f"Voiceover-{uuid.uuid4().hex[:12]}.wav"
+        with tempfile.TemporaryDirectory(prefix="recording-", dir=root) as temporary:
+            source = Path(temporary) / "recording"
+            size = 0
+            with source.open("wb") as file:
+                async for chunk in request.stream():
+                    size += len(chunk)
+                    if size > MAX_RECORDING_BYTES:
+                        raise HTTPException(413, "Microphone recording exceeds 24 MiB")
+                    file.write(chunk)
+            if not size:
+                raise HTTPException(422, "Microphone recording is empty")
+
+            def save_recording():
+                normalize_recording(source, output, media_type)
+                with app.state.timeline_lock:
+                    library = _library(root)
+                    imported = library.import_asset(output)
+                    if imported.duplicate:
+                        output.unlink(missing_ok=True)
+                    assets = [_asset_info(item, app.state.asset_probe_cache, app.state.asset_probe_lock)
+                              for item in library.project.assets]
+                    return {"asset_id": imported.asset_id, "assets": assets}
+
+            try:
+                return await run_in_threadpool(save_recording)
+            except (AssetImportError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+                # If import succeeded the project's source must remain available.
+                if not any(Path(item.source_path) == output for item in _library(root).project.assets):
+                    output.unlink(missing_ok=True)
+                raise HTTPException(422, str(exc)) from exc
 
     @app.get("/api/projects/{pid}/assets/{aid}/proxy")
     def asset_proxy(pid: str, aid: str, range_header: str | None = Header(default=None, alias="Range")):

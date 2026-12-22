@@ -62,6 +62,11 @@ The editor sits next to the chat. Both work on the same timeline.
 
 - **Timeline**: click a clip to select it, drag clips to move them, drop media from the bin.
   Tracks: Video (footage and stills), Overlay (titles, logos, stickers and picture-in-picture), Voice & SFX, Music.
+- **Record voiceover**: position the playhead, click Record voiceover and grant the browser microphone
+  access, then stop when done. The recording is saved locally as a WAV and placed on the Voice & SFX
+  track, or left in the media bin if that range is occupied. Takes are limited to five minutes.
+- To use several songs, trim and place successive music clips on the Music track. Music automatically
+  ducks under voice clips during export. The beat-synced auto-edit starts with a single chosen track.
 - **Inspector** (right side), for the selected clip:
   - transition into the clip and its length;
   - effects (add, remove, change their numbers);

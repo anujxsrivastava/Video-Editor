@@ -109,6 +109,24 @@ def test_music_clip_starts_at_its_timeline_position(tmp_path):
     x = _audio(render_editor_timeline(_tl([r, m], clips, 3000), lib, tmp_path/"o.mp4").out_path)[0]
     assert _rms(x[int(0.1*SR): int(0.9*SR)]) < 0.01 * _rms(x[int(1.5*SR): int(2.5*SR)])
 
+
+def test_multiple_music_clips_and_voice_ducking(tmp_path):
+    first = _wav(tmp_path / "song440.wav", 440)
+    second = _wav(tmp_path / "song550.wav", 550)
+    voice = _wav(tmp_path / "voice880.wav", 880)
+    lib, (r, a, b, v) = _lib(tmp_path, FIX / "solid_red.mp4", first, second, voice)
+    clips = [_clip("r", r, 0, 4000, 0),
+             _clip("a", a, 0, 2000, 0, track="music"),
+             _clip("b", b, 2000, 2000, 0, track="music"),
+             _clip("v", v, 2500, 1000, 0, track="voice")]
+    result = render_editor_timeline(_tl([r, a, b, v], clips, 4000), lib, tmp_path / "o.mp4")
+    audio = _audio(result.out_path)[0]
+    assert _mag(audio, SR, 440) > 10 * _mag(audio, SR, 550)
+    before_voice = _mag(audio, int(2.2 * SR), 550)
+    during_voice = _mag(audio, int(3.0 * SR), 550)
+    assert during_voice < before_voice * 0.6
+    assert result.report.ok, result.report.problems
+
 def test_plan_is_plain_data(tmp_path):
     lib, tl = _two(tmp_path, TransitionRef(transition_id="fade", duration_ticks=500))
     plan = build_editor_render_plan(tl, lib)

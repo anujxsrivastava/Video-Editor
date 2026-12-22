@@ -264,7 +264,7 @@ Speed changes (slow-mo, 2x): constant playback speed 0.5x–2x added to renderer
 Auto subtitles / captions (bolne wale ki awaaz se text): bilkul nahi hai. Offline ho sakta hai (whisper.cpp jaisa local model), lekin bada kaam hai.
 Picture-in-picture / logo / sticker overlay: image/video overlay compositing, position, scale and opacity added, with transparent image support and live preview.
 Manual keyframe animation (clip ko khud move/zoom karna): schema me jagah hai, renderer use nahi karta. Abhi sirf ready-made zoom/pan effects hain.
-Ek edit me ek hi song. Voiceover record karne ka option bhi nahi hai.
+Ek edit me multiple songs manually Music track par lag sakte hain. Local microphone voiceover recording, Voice & SFX preview, aur export mein voice/music ducking added. Automatic beat selection starts with one song.
 Installer (.exe): packaging/ me script hai, lekin maine is session me usse build ya test nahi kiya.
 Quality ka asli test: todo.md ka “P1 evaluation” (asli logon se edits rate karwana) abhi tak nahi hua. Bina iske ye kehna mushkil hai ki edits kitne achhe lagte hain.
 
