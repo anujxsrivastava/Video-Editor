@@ -98,11 +98,12 @@ def main():
         str(hdr_path)
     ], "HDR 10-bit (PQ) clip")
 
-    # 4. Odd-size clip with non-square SAR - use odd dimensions (mkv/ffv1 allows odd sizes)
+    # 4. Odd-size clip with non-square SAR. RGB testsrc and YUV 4:4:4 preserve
+    # odd dimensions; color defaults to 4:2:0 and rounds dimensions down.
     odd_sar_path = fixtures_dir / "odd_sar.mkv"
     run_ffmpeg([
-        "-f", "lavfi", "-i", "color=c=cyan:s=639x479:r=30:d=2",
-        "-c:v", "ffv1",
+        "-f", "lavfi", "-i", "testsrc=size=639x479:rate=30:duration=2",
+        "-c:v", "ffv1", "-pix_fmt", "yuv444p",
         "-vf", "setsar=4/3",
         str(odd_sar_path)
     ], "odd-size + non-square SAR clip")
