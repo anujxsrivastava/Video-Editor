@@ -456,6 +456,7 @@ class EditorRenderer:
                 end_ms=round(end_frame * 1000 / fps),
                 x=x,
                 y=y,
+                fade_ms=0 if asset.metadata.get("caption") else 150,
                 **_title_style(asset.metadata),
             ))
 

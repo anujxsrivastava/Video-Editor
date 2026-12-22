@@ -13,7 +13,7 @@ const EXPORT_SIZES: Record<string, { name: string; width: number; height: number
   square_1x1: { name: 'square_1x1', width: 1080, height: 1080 },
 };
 import { TimelineEditor } from './timeline/TimelineEditor';
-import { addClip, addTextClip, deleteClip, splitAt, Timeline, TimelineClip } from './timeline/ops';
+import { addClip, addSpeechCaptions, addTextClip, deleteClip, SpeechCaption, splitAt, Timeline, TimelineClip } from './timeline/ops';
 import { VoiceRecorder } from './timeline/VoiceRecorder';
 import { AutoEditDialog, AutoEditRequest } from './timeline/AutoEditDialog';
 import { BriefResponse } from './timeline/brief';
@@ -51,6 +51,7 @@ function App() {
   const [issues, setIssues] = useState<Array<{ code: string; message: string; clip_id?: string }>>([]);
   const [readiness, setReadiness] = useState<{ ok: boolean; error: string | null } | null>(null);
   const [checking, setChecking] = useState(false);
+  const [captionBusy, setCaptionBusy] = useState(false);
   const [showAutoEdit, setShowAutoEdit] = useState(false);
   const [autoEditMood, setAutoEditMood] = useState<'energetic' | 'calm' | undefined>(undefined);
   const [autoEditError, setAutoEditError] = useState<string | null>(null);
@@ -397,6 +398,21 @@ function App() {
     } catch (e) { setError(String(e)); }
   };
   const cancel = async () => { if (job) await api(`/api/jobs/${job.job_id}/cancel`, json('POST', {})); };
+  const generateCaptions = async () => {
+    if (!project || !timeline || !selectedClipId || captionBusy) return;
+    const snapshot = historyRef.current?.present ?? timeline;
+    setCaptionBusy(true);
+    setTimelineError('');
+    try {
+      const result = await api<{ revision: number; captions: SpeechCaption[] }>(`/api/projects/${project.project_id}/captions`, json('POST', {
+        clip_id: selectedClipId, base_revision: revision,
+      }));
+      if (historyRef.current?.present !== snapshot) throw new Error('The timeline changed during transcription. Generate captions again for the current clip.');
+      if (!result.captions.length) { setTimelineError('No speech was detected in this clip.'); return; }
+      updateTimeline(addSpeechCaptions(snapshot, selectedClipId, result.captions));
+    } catch (e) { setTimelineError(e instanceof Error ? e.message : String(e)); }
+    finally { setCaptionBusy(false); }
+  };
   const reveal = async () => { if (job?.output) await api('/api/reveal', json('POST', { path: job.output })); };
   const selectedClip = useMemo<TimelineClip | null>(() => timeline?.clips.find(clip => clip.clip_id === selectedClipId) ?? null, [timeline, selectedClipId]);
   const previewUrl = previewRender || (project && selectedAsset && ['video', 'image'].includes(selectedAsset.kind)
@@ -443,6 +459,7 @@ function App() {
             <button className="quiet" onClick={redoEdit} disabled={!history || !canRedo(history)} title="Redo (Ctrl+Shift+Z / Ctrl+Y)">Redo</button></div>
             {autoEditError && <span className="error-text" role="alert">{autoEditError}</span>}
           </div>
+          <button className="quiet" onClick={() => void generateCaptions()} disabled={captionBusy || saveMessage !== 'Saved' || !selectedClip || selectedClip.source_in_ms === null}>{captionBusy ? 'Transcribing locally…' : 'Auto captions for selected clip'}</button>
           <VoiceRecorder key={project.project_id} projectId={project.project_id} playhead={playhead} onStart={() => setPlaying(false)}
             onSaved={(asset, updatedAssets, startTick) => {
               setAssets(updatedAssets);

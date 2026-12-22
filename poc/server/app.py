@@ -36,6 +36,8 @@ from poc.editor_bridge import legacy_to_editor
 from poc.ingest.normalize import normalize_asset
 from poc.ingest.proxy import make_audio_preview, make_proxy, make_still_preview, make_thumbnails
 from poc.ingest.recording import MAX_RECORDING_BYTES, RECORDING_FORMATS, normalize_recording
+from poc.models import ModelRegistryError
+from poc.perceive.captions import transcribe_clip
 from poc.perceive.footage import analyze_footage
 from poc.perceive.music import analyze_music
 from poc.project_assets import AssetImportError, ProjectAssetLibrary
@@ -66,7 +68,7 @@ def _project_root(data_dir: Path, project_id: str) -> Path:
 # for a newer server can tell the user to restart an old one (instead of failing with 404).
 CHAT_LIMIT = 300                 # messages kept per project
 CHAT_MAX_BYTES = 2 * 1024 * 1024
-API_LEVEL = 8   # 8: local microphone recording
+API_LEVEL = 9   # 9: offline timed captions
 
 
 def _library(root: Path) -> ProjectAssetLibrary:
@@ -430,6 +432,30 @@ def create_app(*, data_dir: Path, token: str, allowed_hosts: tuple[str, ...],
         root = _project_root(data_dir, pid)
         timeline = EditorTimeline.load(root / "timeline.json")
         return {"revision": timeline.revision, "timeline": timeline.model_dump(mode="json")}
+
+    @app.post("/api/projects/{pid}/captions")
+    def generate_captions(pid: str, body: dict[str, Any]):
+        root = _project_root(data_dir, pid)
+        timeline = EditorTimeline.load(root / "timeline.json")
+        if body.get("base_revision") != timeline.revision:
+            raise HTTPException(409, "timeline revision conflict")
+        clip = next((clip for clip in timeline.clips if clip.clip_id == body.get("clip_id")), None)
+        if clip is None or clip.source_in_ms is None or clip.source_out_ms is None:
+            raise HTTPException(422, "Select a video or audio clip with speech")
+        library = _library(root)
+        tps = timeline.time_base.ticks_per_second
+        duration_ms = round(clip.duration_ticks * 1000 / tps)
+        try:
+            captions = transcribe_clip(library.resolve_source(clip.asset_id), source_in_ms=clip.source_in_ms,
+                                       source_out_ms=clip.source_out_ms, duration_ms=duration_ms,
+                                       playback_rate=clip.playback_rate, data_dir=data_dir)
+        except (AssetImportError, ModelRegistryError, OSError, ValueError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+        except subprocess.TimeoutExpired as exc:
+            raise HTTPException(504, "Offline transcription took too long. Try a shorter clip.") from exc
+        return {"revision": timeline.revision, "captions": [
+            {"start_ms": caption.start_ms, "end_ms": caption.end_ms, "text": caption.text}
+            for caption in captions]}
 
     @app.put("/api/projects/{pid}/timeline")
     def put_timeline(pid: str, body: dict[str, Any]):

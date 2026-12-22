@@ -125,7 +125,7 @@ export function PreviewPlayer({ timeline, projectId, playhead, playing, seekSeri
 
   const source = playbackSource(timeline, 'video', playhead);
   const mainStill = timeline.assets.find(asset => asset.asset_id === source?.asset_id && asset.kind === 'image');
-  const overlays = timeline.clips.filter(clip => clip.track_id === 'overlay' && clip.start_tick <= playhead
+  const overlays = timeline.clips.filter(clip => (clip.track_id === 'overlay' || clip.track_id === 'captions') && clip.start_tick <= playhead
     && playhead < clip.start_tick + clip.duration_ticks);
   const ratio = timeline.settings.width / timeline.settings.height;
 

@@ -5,6 +5,7 @@ import { addClip, deleteClip, moveClip, snapToFrame, splitAt, Timeline, trimEnd,
 
 const tracks = [
   { id: 'video', label: 'Video' }, { id: 'overlay', label: 'Overlay' },
+  { id: 'captions', label: 'Captions' },
   { id: 'voice', label: 'Voice & SFX' }, { id: 'music', label: 'Music' },
 ];
 
@@ -110,7 +111,7 @@ export function TimelineEditor({ timeline, assets, projectId, selectedId, onSele
             style={{ left: marker.position_tick * scale }} title={marker.label ?? 'Beat'} />)}
           <i className="playhead" style={{ left: playhead * scale }} />
         </div>
-        {tracks.map(track => <div className="track-row" key={track.id}>
+        {tracks.filter(track => track.id !== 'captions' || (timeline.tracks as Array<{track_id: string}> | undefined)?.some(item => item.track_id === 'captions')).map(track => <div className="track-row" key={track.id}>
           <strong>{track.label}</strong>
           <div className="track-content" style={{ width: contentWidth }} onDragOver={event => event.preventDefault()} onDrop={event => drop(event, track.id)} onClick={event => {
             if ((event.target as HTMLElement).classList.contains('track-content')) onPlayhead(snapToFrame(timeline, timeAt(event, event.currentTarget)));

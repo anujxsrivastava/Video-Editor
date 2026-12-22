@@ -261,7 +261,7 @@ Manual editor: timeline, Inspector, undo/redo, keyboard shortcuts.
 Jo abhi nahi hai (complete editor ke liye):
 
 Speed changes (slow-mo, 2x): constant playback speed 0.5x–2x added to renderer, Inspector and Director; the current timeline duration stays fixed.
-Auto subtitles / captions (bolne wale ki awaaz se text): bilkul nahi hai. Offline ho sakta hai (whisper.cpp jaisa local model), lekin bada kaam hai.
+Auto subtitles / captions: local whisper.cpp adapter, editable Captions track, source-linked cue timing and model registry verification implemented. Integration tests exercise the adapter and timed output; an installed Whisper model and real speech recognition verification are still required.
 Picture-in-picture / logo / sticker overlay: image/video overlay compositing, position, scale and opacity added, with transparent image support and live preview.
 Manual keyframe animation (clip ko khud move/zoom karna): schema me jagah hai, renderer use nahi karta. Abhi sirf ready-made zoom/pan effects hain.
 Ek edit me multiple songs manually Music track par lag sakte hain. Local microphone voiceover recording, Voice & SFX preview, aur export mein voice/music ducking added. Automatic beat selection starts with one song.

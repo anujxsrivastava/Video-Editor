@@ -65,8 +65,33 @@ function assertNoOverlap(clips: TimelineClip[], candidate: TimelineClip, ignored
     throw new OpError(`Clip '${candidate.clip_id}' overlaps another clip on track '${candidate.track_id}'`);
   }
 }
+
+function linkedCaptionIds(tl: Timeline, sourceId: string): Set<string> {
+  return new Set(tl.assets.filter(asset => (asset.metadata as Record<string, unknown> | undefined)?.caption_source_clip_id === sourceId).map(asset => asset.asset_id));
+}
+
+function remapLinkedCaptions(tl: Timeline, original: TimelineClip, changed: TimelineClip, clips: TimelineClip[]): TimelineClip[] {
+  const ids = linkedCaptionIds(tl, original.clip_id);
+  if (!ids.size || original.source_in_ms === null || changed.source_in_ms === null || changed.source_out_ms === null) return clips;
+  const oldRate = original.playback_rate ?? 1;
+  const newRate = changed.playback_rate ?? 1;
+  const result = clips.filter(clip => !ids.has(clip.asset_id));
+  for (const caption of clips.filter(clip => ids.has(clip.asset_id))) {
+    const startMs = Math.max(changed.source_in_ms, original.source_in_ms + ticksToMs(tl, caption.start_tick - original.start_tick) * oldRate);
+    const endMs = Math.min(changed.source_out_ms, original.source_in_ms + ticksToMs(tl, caption.start_tick + caption.duration_ticks - original.start_tick) * oldRate);
+    const start = Math.max(changed.start_tick, snapToFrame(tl, changed.start_tick + msToTicks(tl, (startMs - changed.source_in_ms) / newRate)));
+    const end = Math.min(changed.start_tick + changed.duration_ticks, snapToFrame(tl, changed.start_tick + msToTicks(tl, (endMs - changed.source_in_ms) / newRate)));
+    if (end <= start) continue;
+    const adjusted = { ...caption, start_tick: start, duration_ticks: end - start };
+    assertNoOverlap(result, adjusted);
+    result.push(adjusted);
+  }
+  return result;
+}
+
 function withClip(tl: Timeline, changed: TimelineClip): Timeline {
-  const clips = tl.clips.map(item => item.clip_id === changed.clip_id ? changed : item);
+  const clips = remapLinkedCaptions(tl, clipFor(tl, changed.clip_id), changed,
+    tl.clips.map(item => item.clip_id === changed.clip_id ? changed : item));
   return { ...tl, clips, duration_ticks: Math.max(tl.duration_ticks, changed.start_tick + changed.duration_ticks) };
 }
 
@@ -92,6 +117,40 @@ export function addClip(tl: Timeline, asset: TimelineAsset, trackId: string, sta
 export function addTextClip(tl: Timeline, text: string, startTick: number, newAssetId: string, newClipId: string): Timeline {
   if (!text.trim()) throw new OpError('Text must not be empty');
   return addClip(tl, { asset_id: newAssetId, kind: 'text', text }, 'overlay', startTick, newClipId);
+}
+
+export type SpeechCaption = { start_ms: number; end_ms: number; text: string };
+
+export function addSpeechCaptions(tl: Timeline, sourceClipId: string, captions: SpeechCaption[]): Timeline {
+  const source = clipFor(tl, sourceClipId);
+  if (source.source_in_ms === null) throw new OpError('Select timed speech media');
+  const tracks = (tl.tracks ?? []) as Array<{track_id: string; kind: string; layer_id: string; name?: string}>;
+  const visual = tracks.find(track => track.kind === 'video');
+  if (!visual) throw new OpError('Timeline has no visual layer');
+  const previousIds = linkedCaptionIds(tl, sourceClipId);
+  const next = { ...tl, assets: tl.assets.filter(asset => !previousIds.has(asset.asset_id)),
+    clips: tl.clips.filter(clip => !previousIds.has(clip.asset_id)),
+    tracks: tracks.some(track => track.track_id === 'captions') ? tracks : [...tracks, { track_id: 'captions', kind: 'overlay', layer_id: visual.layer_id, name: 'Captions' }] };
+  let lastEnd = source.start_tick;
+  for (const [index, cue] of captions.entries()) {
+    const start = Math.max(lastEnd, source.start_tick + snapToFrame(tl, msToTicks(tl, cue.start_ms)));
+    const end = Math.min(source.start_tick + source.duration_ticks, source.start_tick + snapToFrame(tl, msToTicks(tl, cue.end_ms)));
+    if (!cue.text.trim() || end <= start) continue;
+    const assetId = `caption_${sourceClipId}_${index}`;
+    const asset: TimelineAsset = { asset_id: assetId, kind: 'text', text: cue.text, metadata: {
+      caption: true, caption_source_clip_id: sourceClipId,
+      caption_source_in_ms: source.source_in_ms + cue.start_ms * (source.playback_rate ?? 1),
+      caption_source_out_ms: source.source_in_ms + cue.end_ms * (source.playback_rate ?? 1),
+      title_style: { size_pct: 0.035, color: '#FFFFFF' },
+    } };
+    const clip: TimelineClip = { clip_id: `clip_${assetId}`, asset_id: assetId, track_id: 'captions', start_tick: start,
+      duration_ticks: end - start, source_in_ms: null, source_out_ms: null };
+    assertNoOverlap(next.clips, clip);
+    next.assets.push(asset);
+    next.clips.push(clip);
+    lastEnd = end;
+  }
+  return next;
 }
 
 export function moveClip(tl: Timeline, clipId: string, newStartTick: number, trackId?: string): Timeline {
@@ -132,7 +191,7 @@ export function trimEnd(tl: Timeline, clipId: string, newEndTick: number): Timel
   }
   clip.duration_ticks = duration;
   assertNoOverlap(tl.clips, clip, clipId);
-  const clips = tl.clips.map(item => item.clip_id === clipId ? clip : item);
+  const clips = withClip(tl, clip).clips;
   return { ...tl, clips, duration_ticks: Math.max(1000, ...clips.map(item => item.start_tick + item.duration_ticks)) };
 }
 
@@ -159,12 +218,25 @@ export function splitAt(tl: Timeline, clipId: string, tick: number, newClipId: s
     right.audio = { ...audio, fade_in_ms: 0 };
   }
   original.duration_ticks = leftDuration;
-  const clips = tl.clips.flatMap(item => item.clip_id === clipId ? [original, right] : [clone(item)]);
-  return { ...tl, clips };
+  const linked = linkedCaptionIds(tl, clipId);
+  const assets = tl.assets.map(clone);
+  const clips = tl.clips.flatMap(item => {
+    if (item.clip_id === clipId) return [original, right];
+    if (!linked.has(item.asset_id) || item.start_tick + item.duration_ticks <= split) return [clone(item)];
+    const asset = assetFor(tl, item);
+    const newAssetId = `${asset.asset_id}_${newClipId}`;
+    assets.push({ ...clone(asset), asset_id: newAssetId, metadata: { ...(asset.metadata as Record<string, unknown> ?? {}), caption_source_clip_id: newClipId } });
+    const rightStart = Math.max(split, item.start_tick);
+    const rightCaption = { ...clone(item), clip_id: `${item.clip_id}_${newClipId}`, asset_id: newAssetId,
+      start_tick: rightStart, duration_ticks: item.start_tick + item.duration_ticks - rightStart };
+    return item.start_tick < split ? [{ ...clone(item), duration_ticks: split - item.start_tick }, rightCaption] : [rightCaption];
+  });
+  return { ...tl, assets, clips };
 }
 
 export function deleteClip(tl: Timeline, clipId: string): Timeline {
   if (!tl.clips.some(item => item.clip_id === clipId)) throw new OpError(`Unknown clip '${clipId}'`);
-  const clips = tl.clips.filter(item => item.clip_id !== clipId).map(clone);
+  const linked = linkedCaptionIds(tl, clipId);
+  const clips = tl.clips.filter(item => item.clip_id !== clipId && !linked.has(item.asset_id)).map(clone);
   return { ...tl, clips, duration_ticks: Math.max(1000, ...clips.map(item => item.start_tick + item.duration_ticks)) };
 }

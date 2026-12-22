@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addClip, addTextClip, deleteClip, moveClip, OpError, setPlaybackRate, snapToFrame, splitAt, trimEnd, trimStart,
+  addClip, addSpeechCaptions, addTextClip, deleteClip, moveClip, OpError, setPlaybackRate, snapToFrame, splitAt, trimEnd, trimStart,
 } from '../src/timeline/ops';
 
 // Minimal timeline shape used by the pure timeline operations.
@@ -104,6 +104,22 @@ describe('playback speed', () => {
   it('refuses rates that exceed the source', () => {
     const full = addClip(tl(), video, 'video', 0, 'c1');
     expect(() => setPlaybackRate(full, 'c1', 2)).toThrow(OpError);
+  });
+});
+
+describe('speech captions', () => {
+  it('adds editable cues and keeps them aligned through clip moves, speed and splits', () => {
+    const base = { ...tl(), tracks: [{ track_id: 'video', kind: 'video', layer_id: 'v' }] };
+    const source = trimEnd(addClip(base, video, 'video', 0, 'c1'), 'c1', 2000);
+    const captioned = addSpeechCaptions(source, 'c1', [{ start_ms: 200, end_ms: 1200, text: 'Hello' }]);
+    const cue = (value: any) => value.clips.find((clip: any) => clip.track_id === 'captions');
+    expect(cue(captioned)).toMatchObject({ start_tick: 200, duration_ticks: 1000 });
+    expect(cue(moveClip(captioned, 'c1', 1000))).toMatchObject({ start_tick: 1200, duration_ticks: 1000 });
+    expect(cue(setPlaybackRate(captioned, 'c1', 2))).toMatchObject({ start_tick: 100, duration_ticks: 500 });
+    const split = splitAt(captioned, 'c1', 1000, 'c2');
+    expect(split.clips.filter(clip => clip.track_id === 'captions')).toHaveLength(2);
+    expect(deleteClip(split, 'c2').clips.filter(clip => clip.track_id === 'captions')).toHaveLength(1);
+    expect(deleteClip(captioned, 'c1').clips).toHaveLength(0);
   });
 });
 

@@ -67,6 +67,9 @@ The editor sits next to the chat. Both work on the same timeline.
   track, or left in the media bin if that range is occupied. Takes are limited to five minutes.
 - To use several songs, trim and place successive music clips on the Music track. Music automatically
   ducks under voice clips during export. The beat-synced auto-edit starts with a single chosen track.
+- **Auto captions**: select a video or voice clip, save the timeline, and click Auto captions for
+  selected clip. The editor creates editable text cues on a dedicated Captions track. Moving,
+  trimming, splitting or changing the speed of the source clip adjusts its generated cues.
 - **Inspector** (right side), for the selected clip:
   - transition into the clip and its length;
   - effects (add, remove, change their numbers);
@@ -126,3 +129,28 @@ Exports aim at −14 LUFS loudness (the level Instagram and YouTube use), with p
 - **Tests fail with `No module named 'av'`**: run them with the project Python:
   `.venv\Scripts\python.exe -m pytest -q`.
 - **The app looks old after an update**: run `npm run build` in `ui`, then restart the server.
+
+## 8. Offline speech model setup
+
+Auto captions require a local whisper.cpp CPU build and compatible multilingual GGML model.
+Install these once from the official [whisper.cpp releases](https://github.com/ggml-org/whisper.cpp/releases)
+and [model repository](https://huggingface.co/ggerganov/whisper.cpp). The app never downloads models at runtime.
+
+On Windows, place `whisper-cli.exe` and its bundled DLLs in `%LOCALAPPDATA%\OfflineVideoEditor\speech`.
+Place `ggml-base.bin` there too. The model is MIT licensed. Verify the published SHA-256 before
+creating the model registry (the exact model file is linked at the [pinned model revision](https://huggingface.co/ggerganov/whisper.cpp/blob/0b364b566045a405be7225ee1e415a073e04da77/ggml-base.bin)).
+
+```powershell
+$speech = Join-Path $env:LOCALAPPDATA 'OfflineVideoEditor\speech'
+$model = Get-Item (Join-Path $speech 'ggml-base.bin')
+$hash = (Get-FileHash $model.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($hash -ne '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe') {
+    throw 'Model checksum mismatch'
+}
+$entry = @{id='whisper'; file=$model.Name; sha256=$hash; licence='MIT'; size_bytes=$model.Length}
+ConvertTo-Json -InputObject @($entry) | Set-Content -Encoding UTF8 (Join-Path $speech 'registry.json')
+```
+
+Use `OFFLINE_EDITOR_WHISPER_EXECUTABLE` and `OFFLINE_EDITOR_SPEECH_REGISTRY` to configure an
+existing trusted installation at another local path. The registry is verified before each
+transcription. Caption inference runs on the CPU and supports clips up to five minutes.

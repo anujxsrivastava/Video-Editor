@@ -821,6 +821,33 @@ def _cut_range(tl: EditorTimeline, start: int, end: int) -> EditorTimeline:
     return _fit_music_and_length(tl, out)
 
 
+def _sync_linked_captions(original: EditorTimeline, updated: EditorTimeline) -> EditorTimeline:
+    """Keep generated speech cues attached to the source time they describe."""
+    caption_sources = {asset.asset_id: asset.metadata.get("caption_source_clip_id")
+                       for asset in original.assets if asset.metadata.get("caption_source_clip_id")}
+    if not caption_sources:
+        return updated
+    old_clips = {clip.clip_id: clip for clip in original.clips}
+    new_clips = {clip.clip_id: clip for clip in updated.clips}
+    result = [clip for clip in updated.clips if clip.asset_id not in caption_sources]
+    for caption in original.clips:
+        source_id = caption_sources.get(caption.asset_id)
+        if not source_id:
+            continue
+        before, after = old_clips.get(source_id), new_clips.get(source_id)
+        if before is None or after is None or before.asset_id != after.asset_id:
+            continue
+        if before.source_in_ms is None or after.source_in_ms is None or after.source_out_ms is None:
+            continue
+        start_ms = max(after.source_in_ms, before.source_in_ms + _ms(original, caption.start_tick - before.start_tick) * before.playback_rate)
+        end_ms = min(after.source_out_ms, before.source_in_ms + _ms(original, caption.start_tick + caption.duration_ticks - before.start_tick) * before.playback_rate)
+        start = max(after.start_tick, after.start_tick + _ticks(updated, (start_ms - after.source_in_ms) / after.playback_rate))
+        end = min(after.start_tick + after.duration_ticks, after.start_tick + _ticks(updated, (end_ms - after.source_in_ms) / after.playback_rate))
+        if end > start:
+            result.append(caption.model_copy(update={"start_tick": start, "duration_ticks": end - start}))
+    return updated.model_copy(update={"clips": result})
+
+
 def apply_operations(timeline: EditorTimeline, operations: list[Operation],
                      footage: Footage | None = None, sfx: Sfx | None = None) -> tuple[EditorTimeline, list[str]]:
     """Apply operations to a copy of ``timeline``. Returns (new timeline, extra notes).
@@ -1054,6 +1081,7 @@ def apply_operations(timeline: EditorTimeline, operations: list[Operation],
             if missing:
                 notes.append(f"Found matching footage for {replaced} of {replaced + missing} clips; "
                              f"the other {missing} stay as they were.")
+    tl = _sync_linked_captions(timeline, tl)
     tl, dropped = _drop_invalid_transitions(tl)
     if dropped:
         notes.append(f"Dropped {dropped} fade{'s' if dropped > 1 else ''} that no longer fit.")

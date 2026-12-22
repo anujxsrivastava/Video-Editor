@@ -55,7 +55,7 @@ def load_model_registry(registry_path: Path | str) -> List[ModelRegistryEntry]:
     if not registry_path.is_file():
         raise ModelRegistryError(f"Model registry not found: {registry_path}")
     try:
-        data = json.loads(registry_path.read_text(encoding="utf-8"))
+        data = json.loads(registry_path.read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as e:
         raise ModelRegistryError(f"Invalid JSON in model registry: {e}") from e
     if not isinstance(data, list):
